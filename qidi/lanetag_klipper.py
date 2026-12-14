@@ -10,8 +10,7 @@
 import os
 import sys
 
-_PACKAGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
-                            "python")
+_PACKAGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "python")
 if _PACKAGE_DIR not in sys.path:
     sys.path.insert(0, _PACKAGE_DIR)
 
@@ -24,4 +23,5 @@ def load_config(config):
         if name == "lanetag" or name.startswith("lanetag."):
             del sys.modules[name]
     from lanetag import klipper_plugin
+
     return klipper_plugin.load_config(config, "qidi")

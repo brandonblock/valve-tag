@@ -23,4 +23,5 @@ def load_config(config):
         if name == "lanetag" or name.startswith("lanetag."):
             del sys.modules[name]
     from lanetag import klipper_plugin
+
     return klipper_plugin.load_config(config, "zmod")

@@ -1,0 +1,113 @@
+[project]
+name = "valvetag"
+version = "0.0.0.dev0"
+description = "Valve Oil Max 4 spool-tag plugin (hard fork of lanetag-klipper)"
+requires-python = ">=3.8"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pyyaml>=6.0",
+    "ruff>=0.8",
+    "basedpyright>=1.18",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["python", "tests"]
+addopts = "-q"
+
+# The frozen set: upstream-derived files kept byte-identical to
+# DIEHARDave/lanetag-klipper so upstream cherry-picks apply verbatim.
+# Refactoring a function in one of these unfreezes it: remove it from both
+# exclusion lists and bring the whole file to format + lint + type
+# cleanliness in the same change. UPSTREAM.md records every unfreeze.
+[tool.ruff]
+line-length = 100
+target-version = "py38"
+extend-exclude = [
+    "extras",
+    "flsun",
+    "klipper",
+    "snapmaker_u1",
+    "root",
+    "docs/logo/make_logo.py",
+    "tools/nfc_scan.py",
+    "python/lanetag/*.py",
+    "python/lanetag/decoders",
+    "python/lanetag/readers",
+    "python/lanetag/transport",
+    "python/lanetag/platforms/__init__.py",
+    "python/lanetag/platforms/flsun.py",
+    "python/lanetag/platforms/kiln.py",
+    "python/lanetag/platforms/klipper.py",
+    "python/lanetag/platforms/snapmaker_u1.py",
+    "python/lanetag/platforms/zmod.py",
+    "tests/helpers.py",
+    "tests/test_beeper.py",
+    "tests/test_decoders.py",
+    "tests/test_flsun_platform.py",
+    "tests/test_kiln_lane_data.py",
+    "tests/test_kiln_plugin.py",
+    "tests/test_klipper_platform.py",
+    "tests/test_lane_tags.py",
+    "tests/test_manifests.py",
+    "tests/test_pa_setup.py",
+    "tests/test_plugin.py",
+    "tests/test_pressure_advance.py",
+    "tests/test_qr.py",
+    "tests/test_readers.py",
+    "tests/test_remote.py",
+    "tests/test_rename.py",
+    "tests/test_snapmaker_u1.py",
+    "tests/test_tag_writer.py",
+    "tests/test_usb_serial.py",
+    "tests/vectors",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.basedpyright]
+typeCheckingMode = "basic"
+executionEnvironments = [{ root = ".", extraPaths = ["python", "tests"] }]
+exclude = [
+    "extras",
+    "flsun",
+    "klipper",
+    "snapmaker_u1",
+    "root",
+    "docs/logo/make_logo.py",
+    "tools/nfc_scan.py",
+    "python/lanetag/*.py",
+    "python/lanetag/decoders",
+    "python/lanetag/readers",
+    "python/lanetag/transport",
+    "python/lanetag/platforms/__init__.py",
+    "python/lanetag/platforms/flsun.py",
+    "python/lanetag/platforms/kiln.py",
+    "python/lanetag/platforms/klipper.py",
+    "python/lanetag/platforms/snapmaker_u1.py",
+    "python/lanetag/platforms/zmod.py",
+    "tests/helpers.py",
+    "tests/test_beeper.py",
+    "tests/test_decoders.py",
+    "tests/test_flsun_platform.py",
+    "tests/test_kiln_lane_data.py",
+    "tests/test_kiln_plugin.py",
+    "tests/test_klipper_platform.py",
+    "tests/test_lane_tags.py",
+    "tests/test_manifests.py",
+    "tests/test_pa_setup.py",
+    "tests/test_plugin.py",
+    "tests/test_pressure_advance.py",
+    "tests/test_qr.py",
+    "tests/test_readers.py",
+    "tests/test_remote.py",
+    "tests/test_rename.py",
+    "tests/test_snapmaker_u1.py",
+    "tests/test_tag_writer.py",
+    "tests/test_usb_serial.py",
+    "tests/vectors",
+]

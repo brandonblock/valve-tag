@@ -1,0 +1,8 @@
+#!/bin/sh
+# valve-tag: commits land on feature branches; main takes merges only
+# (the bootstrap import was the one exception and predates this hook).
+branch=$(git symbolic-ref --short -q HEAD)
+if [ "$branch" = "main" ]; then
+    echo "refusing: direct commits on main; use a feature/* branch" >&2
+    exit 1
+fi

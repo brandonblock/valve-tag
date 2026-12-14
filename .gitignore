@@ -1,5 +1,9 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+dist/
 /.rfid_before_install
 /.debug_set_by_install

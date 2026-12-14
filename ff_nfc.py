@@ -15,7 +15,7 @@ if _PACKAGE_DIR not in sys.path:
     sys.path.insert(0, _PACKAGE_DIR)
 
 
-class _Settings(object):
+class _Settings:
     """[ff_nfc] beside [lanetag_klipper]: [lanetag_klipper] takes its settings
     (klipper_plugin.merge_legacy_sections); this only marks them used."""
 
@@ -33,4 +33,5 @@ def load_config(config):
         if name == "lanetag" or name.startswith("lanetag."):
             del sys.modules[name]
     from lanetag import klipper_plugin
+
     return klipper_plugin.load_config(config, "zmod")
