@@ -38,7 +38,7 @@ run_root systemctl daemon-reload
 run_root systemctl enable "${UNIT}" > /dev/null 2>&1 || true
 
 msg "Giving Klipper access to USB readers"
-run_root install -m 644 "${REPO_DIR}/klipper/99-lanetag-klipper.rules" /etc/udev/rules.d/99-lanetag-klipper.rules
+run_root install -m 644 "${REPO_DIR}/qidi/99-lanetag-klipper.rules" /etc/udev/rules.d/99-lanetag-klipper.rules
 run_root udevadm control --reload-rules
 run_root udevadm trigger --subsystem-match=usb --action=add
 run_root udevadm settle

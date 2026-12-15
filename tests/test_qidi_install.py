@@ -126,7 +126,7 @@ class QidiInstallTest(unittest.TestCase):
         self.assertIn("Environment=KLIPPER_DIR=" + self.box.dir + "/vo-klipper", unit)
         self.assertIn("ExecStart=" + REPO + "/qidi/reconcile.sh", unit)
         actions = self.box.read("actions.log")
-        self.assertIn("install -m 644 " + REPO + "/klipper/99-lanetag-klipper.rules", actions)
+        self.assertIn("install -m 644 " + REPO + "/qidi/99-lanetag-klipper.rules", actions)
         self.assertIn("usermod -aG plugdev", actions)
         self.assertIn("systemctl enable lanetag-qidi-reconcile.service", actions)
 

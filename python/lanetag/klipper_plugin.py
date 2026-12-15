@@ -323,7 +323,7 @@ class LaneTagKlipper:
 
     def _add_old_object_name(self):
         """The object is also printer.ff_nfc, its name up to v0.11: releases
-        of LaneTag Station Wi-Fi, LaneTag-Helix and LaneTag OrcaSync from
+        of LaneTag Station Wi-Fi and LaneTag OrcaSync from
         before the rename look the plugin up by it. Added at klippy:connect,
         once every config section is loaded, and only while no other object
         has the name (an [ff_nfc] section left beside [lanetag_klipper]

@@ -76,7 +76,7 @@ render_update_conf() {
     # would pull a qidi-less tree and halt klippy on the unknown platform.
     local target="${CONFIG_DIR}/${UPDATE_CONF_NAME}"
     [ -f "$target" ] && return
-    { sed "s#@REPO_DIR@#${REPO_DIR}#g" "${REPO_DIR}/klipper/${UPDATE_CONF_NAME}"
+    { sed "s#@REPO_DIR@#${REPO_DIR}#g" "${REPO_DIR}/qidi/${UPDATE_CONF_NAME}"
       printf "is_enabled: false\n"; } > "$target"
 }
 

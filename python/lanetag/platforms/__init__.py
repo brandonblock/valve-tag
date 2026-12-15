@@ -1,8 +1,8 @@
 """What differs between the firmwares this plugin runs on: how slots are read and
-set, lane_data, camera defaults and status checks. Each entry file names
-its platform (klipper/lanetag_klipper.py: any other Klipper printer,
-qidi/lanetag_klipper.py: Qidi printers on Valve Oil; the ff_nfc.py files
-beside them load installs from before v0.12)."""
+set, lane_data, camera defaults and status checks. The entry file names
+its platform (qidi/lanetag_klipper.py: Qidi printers on Valve Oil; the
+generic klipper platform has no entry file of its own anymore - it remains
+as the base class qidi extends, and load_config accepts "klipper")."""
 
 from . import klipper, qidi
 

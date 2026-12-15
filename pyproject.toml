@@ -27,7 +27,6 @@ addopts = "-q"
 line-length = 100
 target-version = "py38"
 extend-exclude = [
-    "klipper",
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
     "python/lanetag/camera.py",
@@ -68,7 +67,6 @@ reportOptionalMemberAccess = "none"
 reportOptionalSubscript = "none"
 reportArgumentType = "none"
 exclude = [
-    "klipper",
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
     "python/lanetag/camera.py",

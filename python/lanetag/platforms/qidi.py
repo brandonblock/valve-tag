@@ -43,6 +43,9 @@ def generic_materials(material):
 
 class QidiPlatform(KlipperPlatform):
     name = "qidi"
+    # This platform's installs are linked to qidi/lanetag_klipper.py, not
+    # the generic entry the base migrate_name would relink to.
+    migrate_entry = "qidi"
 
     def __init__(self, core, config):
         KlipperPlatform.__init__(self, core, config)

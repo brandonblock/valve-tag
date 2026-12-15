@@ -2,7 +2,6 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.cfg text eol=lf
+*.conf text eol=lf
+*.rules text eol=lf
 *.bin binary
-klipper/* text eol=lf
-# PR 3 moves klipper/lanetag-klipper.conf and klipper/99-lanetag-klipper.rules
-# into qidi/: re-establish LF coverage for *.conf and the rules file there.

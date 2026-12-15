@@ -58,7 +58,11 @@ def link(target, path, folders=()):
     """Make path a symlink to target. A dead link, or one into target's own
     folder or one of folders (the plugin's old place), is replaced; a
     working link elsewhere or a real file is not (OSError). Returns whether
-    the link changed."""
+    the link changed. A missing target leaves path alone: linking would
+    only create a dangling symlink (the tree no longer ships that file)."""
+    if not os.path.exists(target):
+        LOGGER.warning("%s: %s does not exist; leaving %s alone", NAME, target, path)
+        return False
     if os.path.islink(path):
         current = os.readlink(path)
         if current == target:

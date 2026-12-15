@@ -2,7 +2,6 @@
 the file helpers and each platform's migration, on a fake printer tree."""
 
 import configparser
-import importlib.util
 import os
 import sys
 
@@ -77,6 +76,15 @@ def test_link_refuses_foreign(tmp_path):
     os.symlink(str(tmp_path / "gone.py"), path)  # dead: replaced
     assert rename.link(mine, path) and os.readlink(path) == mine
     assert not rename.link(mine, path)
+
+
+def test_link_skips_a_missing_target(tmp_path):
+    # A file the tree no longer ships must not become a dangling symlink.
+    extras = tmp_path / "extras"
+    os.makedirs(str(extras))
+    path = str(extras / "lanetag_klipper.py")
+    assert not rename.link(str(tmp_path / "clone" / "missing.py"), path)
+    assert not os.path.lexists(path)
 
 
 # --- klipper/ ---------------------------------------------------------------
@@ -182,31 +190,8 @@ def test_merge_legacy_sections():
     assert ("ff_nfc", "beep") in accessed and ("ff_nfc", "reader") in accessed
 
 
-def load_entry(path):
-    spec = importlib.util.spec_from_file_location(
-        "entry_" + path.replace("/", "_")[:-3], os.path.join(REPO, path)
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_legacy_entry_beside_new_section():
-    fileconfig = configparser.RawConfigParser()
-    fileconfig.read_string("[lanetag_klipper]\n[ff_nfc]\nreader: pn532\n")
-    accessed = set()
-    for path in ("klipper/ff_nfc.py",):
-        obj = load_entry(path).load_config(WrapperConfig(fileconfig, "ff_nfc", accessed))
-        assert not hasattr(obj, "get_status"), path  # not a Moonraker object
-    assert ("ff_nfc", "reader") in accessed
-
-
 def test_every_entry_has_its_platform():
-    for path, platform in (
-        ("klipper/lanetag_klipper.py", "klipper"),
-        ("klipper/ff_nfc.py", "klipper"),
-        ("qidi/lanetag_klipper.py", "qidi"),
-    ):
+    for path, platform in (("qidi/lanetag_klipper.py", "qidi"),):
         assert f'load_config(config, "{platform}")' in read(os.path.join(REPO, path)), path
 
 

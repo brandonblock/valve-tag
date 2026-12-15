@@ -99,6 +99,13 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertEqual(plugin.platform.sensor_name, "filament_switch_sensor")
         self.assertIsNotNone(plugin.platform.sensor)
 
+    def test_migrate_relinks_the_qidi_entry_not_the_generic_one(self):
+        # An ff_nfc-era qidi install must relink to the qidi entry file, not
+        # the generic stub (defect A from the remnant audit).
+        from lanetag.platforms.qidi import QidiPlatform
+
+        self.assertEqual(QidiPlatform.migrate_entry, "qidi")
+
     def test_scan_assigns_without_prompt(self):
         plugin, gcode, webhooks = self.make_plugin()
         written = []

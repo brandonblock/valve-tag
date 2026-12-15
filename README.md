@@ -16,16 +16,10 @@ is the ESP32 Wi-Fi reader, which also works with it but isn't needed.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
-NFC/RFID filament tags and **Spoolman QR labels** for Klipper printers,
-as one plugin:
-
-* **Qidi printers on [Valve Oil](#qidi-valve-oil)** (Max 3, Max 4, Plus4,
-  ...): the external spool, slot 16 of the QIDI Box model, via the `qidi`
-  platform. This is the platform this fork is built and tested for.
-* **Any other Klipper printer with Moonraker** (Sovol, Voron, RatRig, ...):
-  one toolhead, or the lanes of the
-  [AFC-Klipper-Add-On](https://github.com/AFCProject/AFC-Klipper-Add-On).
-  See [Other Klipper printers](#other-klipper-printers).
+NFC/RFID filament tags and **Spoolman QR labels** for Qidi printers
+running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16
+of the QIDI Box model, via the `qidi` platform. This fork is built and
+tested for the Max 4.
 
 There are two ways to tell the printer which spool you are loading:
 
@@ -116,48 +110,7 @@ override is checked against the key's known SHA-256 at startup.
 
 ## Install
 
-valve-tag installs on Qidi printers running Valve Oil (below). The generic
-Klipper path stays for a non-Qidi Klipper printer; it never touches the
-Qidi install.
-
-### Other Klipper printers
-
-For a printer running mainline Klipper and Moonraker, such as a Sovol, a
-Voron or a RatRig (KIAUH-style install: `~/klipper`, `~/printer_data`). As
-the user Klipper runs as, over SSH:
-
-```sh
-cd ~
-git clone https://github.com/DIEHARDave/lanetag-klipper.git
-~/lanetag-klipper/klipper/install.sh
-```
-
-The installer links the Klipper module, adds `[include lanetag_klipper.cfg]` to
-`printer.cfg` (above the `SAVE_CONFIG` block; a backup is kept as
-`printer.cfg.lanetag_klipper.bak`), installs a udev rule so Klipper can open the
-reader, adds the update entry to Fluidd/Mainsail's Software Updates, and
-restarts Moonraker and Klipper. Other paths: `PRINTER_DATA=...` and
-`KLIPPER_DIR=...` before the command. Then plug in a reader and run
-`NFC_STATUS`.
-
-* **One toolhead:** a scan needs no prompt. The tag's Spoolman spool
-  becomes the active spool, so Spoolman tracks its usage; a tag that isn't
-  in Spoolman clears the active spool (`clear_active_spool: False` keeps
-  it). `lane_data` slot 1 gets the spool for OrcaSlicer.
-* **With AFC:** a scan asks which lane, or goes to the lane you insert the
-  filament into. A Spoolman spool goes to the lane with `SET_SPOOL_ID`, a
-  plain tag sets the lane's material and color.
-* **Readers:** USB PN532 boards (CH340, CP2102), RC522/PN5180 through the
-  [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180), and PC/SC readers
-  such as the ACR122U. The search never touches a Klipper MCU's port. If
-  `pcscd` runs on the printer, it takes the ACR122U first: the installer
-  says how to stop it. A new `dialout`/`plugdev` group membership needs a
-  reboot.
-* **Camera QR labels** use `http://127.0.0.1/webcam/?action=snapshot`
-  (crowsnest behind Mainsail or Fluidd); set `qr_snapshot_url` otherwise.
-
-`~/lanetag-klipper/klipper/uninstall.sh` removes it again (in a clone made
-before v0.9.1: `~/lanetag-nfc/klipper/uninstall.sh`).
+valve-tag installs on Qidi printers running Valve Oil:
 
 ### Qidi (Valve Oil)
 
@@ -219,9 +172,6 @@ was in, keeps a copy of each file it changes as
 `<file>.before-lanetag_klipper`, and restarts Klipper (and Moonraker where
 its config changed):
 
-* **Other Klipper printers:** `[include ff_nfc.cfg]` and `[ff_nfc]` in the
-  config folder's `.cfg` files, the config link and the module link.
-  Running `klipper/install.sh` again does the same.
 * **Qidi on Valve Oil:** the installer's `add_includes` rewrites the
   `[include ff_nfc.cfg]` line, and `reconcile.sh` relinks the module and
   config files under the new names at boot or install, before Klipper
@@ -277,14 +227,13 @@ The same spool after adding it, now matched to Spoolman spool 15:
 Tags are ignored, and QR scanning is off, while printing unless
 `scan_while_printing: True`.
 
-### Beeps
+### Scan feedback
 
-A speaker beep after each scan: a short high beep when the tag was read, a
-longer low one when it left the reader too soon or has no filament data (or
-was ignored while printing). `beep: False` turns it off; `scan_gcode` /
-`scan_error_gcode` run a macro instead. On Qidi's Valve Oil hardware the
-plugin finds none of the speaker drivers it probes, so beeps are silent
-there: set `scan_gcode` if you want audible feedback.
+After each scan the plugin runs your feedback G-code: `scan_gcode` for a
+good read, `scan_error_gcode` for a failed one (the tag left the reader too
+soon, has no filament data, or was ignored while printing). For example, a
+macro that flashes the case light or plays a sound through Valve Oil's own
+speaker controls.
 
 ### With Spoolman
 
@@ -339,8 +288,8 @@ temperatures. A Spoolman spool whose filament has an `orca_filament_id`
 extra field (OrcaSlicer's `OF...` id, as spoolman-lane-sync uses it) also
 gives `filament_id`, so OrcaSlicer picks that exact filament preset instead
 of a generic one. Numbers and Bambu `GF` codes there are skipped. The entry
-is found by its `lane` field. Entries written by older installs under other
-names (`ff_nfc`, `zmod_nfc` keys) are taken over in place.
+is found by its `lane` field. Entries written by older installs under the
+`ff_nfc` key names are taken over in place.
 
 ### Auto pressure advance per filament
 
@@ -740,7 +689,7 @@ the Spoolman lookup and the slot prompt.
 | Command | |
 |---------|--|
 | `NFC_STATUS` | Reader state, the last tag, enabled formats and keys. |
-| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, `T1`, an AFC lane), as `lane_tags lanetag_klipper` asks. |
+| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, an AFC lane), as `lane_tags lanetag_klipper` asks. |
 | `NFC_CANCEL` | Close the prompt. |
 | `NFC_PROMPT` | Show the prompt for the last tag again. |
 | `NFC_CREATE_SPOOL` | Add the scanned filament to Spoolman. |
@@ -751,7 +700,7 @@ the Spoolman lookup and the slot prompt.
 | `NFC_QR_CANCEL` | Stop looking for a QR label. |
 | `NFC_ENABLE` / `NFC_DISABLE` | Resume or ignore scans. |
 | `NFC_SCREEN CLIENT=<name> LEASE=<s>` | For a printer screen that draws its own slot picker, such as [LaneTag for HelixScreen](https://github.com/DIEHARDave/lanetag-helixscreen). While the lease lasts, no slot prompt goes to Mainsail or Fluidd. The screen renews it; when it runs out, the prompt goes to the web UI again, also for a tag already waiting. `LEASE=0` ends it. Screens renew through the `lanetag_klipper/screen` endpoint instead ([docs/remote-api.md](docs/remote-api.md)), so the renewals stay out of the console. |
-| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. The same images LaneTag Station Wi-Fi writes. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. Not on the Snapmaker U1's slot readers. |
+| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. The same images LaneTag Station Wi-Fi writes. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
 | `NFC_PA_SETUP [OVERRIDE=0\|1] [RECORD=0\|1] [AUTO=off\|missing\|always] [FIELDS=1\|0] [RESET=1]` | Pressure advance per spool, without editing the config: turns `pa_override`, `pa_record` and `pa_auto_calibrate` on or off at once, keeps the choice in `lanetag_pa_settings.json` next to `printer.cfg` (it wins over the config file; `RESET=1` deletes it) and creates the printer's Spoolman fields. `RECORD` and `AUTO` only on printers that measure (Creator 5, U1). No options: shows the current state. LaneTag OrcaSync's **Set up this printer** sends it. See [docs/pressure-advance.md](docs/pressure-advance.md). |
 | `NFC_PA_CALIBRATE [HEAD=ALL\|<n>[,<n>]] [MISSING=1\|0]` | Snapmaker U1 and Creator 5, between prints: measure pressure advance for the loaded spools and save it in Spoolman (the `PA_CALIBRATE` macro runs this). See [Measuring between prints](#measuring-between-prints-nfc_pa_calibrate-snapmaker-u1-creator-5). |
@@ -766,8 +715,6 @@ holds what the prompt offers: `hint`, `create_spool`, and `slots` (each with
 `write` follows the last `NFC_WRITE`: `state` (`waiting`, `done`,
 `failed`), `title`, `format`, `spool`, `timeout`, `message`, and once done,
 `written` (`OpenSpool` or `OpenPrintTag`).
-`slot_reader` is true on a printer with a reader in each slot (Snapmaker
-U1): it reads a spool as it loads, and `NFC_WRITE` is refused there.
 
 OpenPrintTag needs an ISO 15693 reader (PN5180, ACR1552U). The PN532 and
 ACR122U only see NTAGs, so they write OpenSpool.
@@ -807,10 +754,9 @@ Firmware specifics live in `python/lanetag/platforms/`: `klipper.py` (the
 generic base) and `qidi.py` (the Valve Oil external spool) read and set the
 slots, pick the lane_data writer and the camera defaults. Everything else
 is shared. `qidi/lanetag_klipper.py` is the qidi entry point (linked into
-the running Klipper's extras by `qidi/reconcile.sh`), `klipper/` holds the
-generic installer's files, and `klipper/ff_nfc.py` loads installs from
-before v0.12 under the old name, so they can move to the new one
-([Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120)).
+the running Klipper's extras by `qidi/reconcile.sh`), which also carries
+the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
+`uninstall.sh`).
 `python/lanetag/names.py` has the names, and `UPSTREAM.md` documents which
 files stay byte-identical to upstream for cherry-picks.
 
