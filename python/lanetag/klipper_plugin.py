@@ -39,7 +39,6 @@ from .lane_tags import OBJECT_NAME as LANE_TAGS_OBJECT
 from .lane_tags import LaneTags, reader_details
 from .names import ENDPOINT_PREFIXES, LEGACY_NAMES, NAME
 from .platforms import make_platform
-from .pressure_advance import PressureAdvance
 from .readers.base import ReaderError
 from .readers.detect import READER_TYPES, open_reader
 from .remote import API_VERSION, RemoteError, tag_from_json
@@ -171,7 +170,6 @@ class LaneTagKlipper:
         self.bind_card_uid = config.getboolean("bind_card_uid", True)
         self.match_filament = config.getboolean("spoolman_match_filament", True)
         self.platform = make_platform(platform, self, config)
-        self.pressure_advance = PressureAdvance(self, config)
         self.disabled_formats = [
             f.strip() for f in config.get("disabled_formats", "").split(",") if f.strip()
         ]
@@ -335,21 +333,6 @@ class LaneTagKlipper:
     def _handle_ready(self):
         self._ready_since = time.monotonic()
         self.platform.ready()
-        self.pressure_advance.load_saved()
-        print_hooks = getattr(self.platform, "print_hooks", None)
-        if print_hooks is not None:
-            print_hooks(self.pressure_advance)
-        self.pressure_advance.activate()
-        if (
-            self.pressure_advance.setup_available()
-            and "NFC_PA_SETUP" not in self.gcode.ready_gcode_handlers
-        ):
-            self.gcode.register_command(
-                "NFC_PA_SETUP",
-                self.pressure_advance.cmd_NFC_PA_SETUP,
-                desc="Pressure advance per spool: NFC_PA_SETUP OVERRIDE=0|1 RECORD=0|1"
-                " AUTO=off|missing|always PRINT_SETUP=0|1 (kept over Klipper restarts), RESET=1",
-            )
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="lanetag_klipper reader")
         self._thread.daemon = True
@@ -425,7 +408,6 @@ class LaneTagKlipper:
         if self._timer is not None:
             self.reactor.unregister_timer(self._timer)
             self._timer = None
-        self.pressure_advance.stop()
         disconnect = getattr(self.platform, "disconnect", None)
         if disconnect is not None:
             disconnect()
@@ -1118,14 +1100,6 @@ class LaneTagKlipper:
                     else "written by LaneTag for Klipper (no producer here)"
                 )
             )
-        pa_line = self.pressure_advance.status_line()
-        if pa_line:
-            if getattr(self.platform, "pa_hooks", None) is None:
-                pa_line += (
-                    "\n  This printer has no pressure advance calibration"
-                    " LaneTag for Klipper can read"
-                )
-            lines.append(pa_line)
         if self.last is not None:
             age = time.time() - self.last.time
             lines.append(f"Last scan ({self.last.source()}), {int(age)}s ago: {self.last.title()}")
@@ -1566,9 +1540,6 @@ class LaneTagKlipper:
             "choices": self._choices if self.pending is not None else None,
             # NFC_WRITE: state waiting|done|failed, title, format, message.
             "write": self._write,
-            # Auto pressure advance results: the Spoolman field this printer
-            # writes (pressure_advance.py), for LaneTag OrcaSync.
-            "pressure_advance": self.pressure_advance.get_status(),
         }
 
 

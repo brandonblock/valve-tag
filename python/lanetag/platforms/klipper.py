@@ -15,24 +15,14 @@ goes to that lane with SET_SPOOL_ID. AFC then keeps the lane's spool, makes
 it the active spool when the lane loads and writes lane_data. A tag without
 a spool sets the lane's material and color (SET_MATERIAL, SET_COLOR).
 
-Pressure advance (pa_override, pa_auto_calibrate off): there is one head,
-T0. Its spool is AFC's loaded lane's spool with AFC, else Moonraker's
-active spool, which is read every ACTIVE_SPOOL_POLL seconds (it may be set
-in Mainsail, Fluidd or a screen, not only by a scan). Nothing measures pressure
-advance here; values come from Spoolman (OrcaSync or by hand).
-
 USB readers: the reader search never probes a Klipper MCU (USB ID
 1d50:614e) or a port named by an [mcu] serial: option, and only probes the
 USB serial chips readers use (readers/detect.py)."""
 
-import contextlib
 import glob
-import json
 import logging
 import os
 import re
-import threading
-import urllib.request
 
 from .. import rename
 from ..lane_data import LaneData
@@ -48,9 +38,6 @@ QR_WIDTH = 1024
 AFC_CHECK_DELAY = 5.0
 # The [lanetag_klipper] options only this platform reads.
 OPTIONS = ("filament_sensor", "clear_active_spool")
-# Seconds between reads of Moonraker's active spool (pressure advance).
-ACTIVE_SPOOL_POLL = 5.0
-ACTIVE_SPOOL_TIMEOUT = 5.0
 
 LOGGER = logging.getLogger(__name__)
 
@@ -109,18 +96,6 @@ def migrate_files(
     return rename.result(changed)
 
 
-def read_active_spool(moonraker_url):
-    """Moonraker's active Spoolman spool ID, or None (none set)."""
-    url = moonraker_url.rstrip("/") + "/server/spoolman/spool_id"
-    with urllib.request.urlopen(url, timeout=ACTIVE_SPOOL_TIMEOUT) as response:
-        spool = (json.load(response).get("result") or {}).get("spool_id")
-    try:
-        spool = int(spool or 0)
-    except (TypeError, ValueError):
-        return None
-    return spool if spool > 0 else None
-
-
 def afc_material(material):
     """MATERIAL= for AFC's SET_MATERIAL: one word (PLA SILK -> PLA-SILK)."""
     text = re.sub(r"[^A-Za-z0-9+_.-]+", "-", str(material or "").strip()).strip("-")
@@ -143,9 +118,6 @@ class KlipperPlatform:
         self._presence = None
         self._checks = []  # (lane name, spool ID, label) given to AFC
         self._check_timer = None
-        self._active_spool = None  # Moonraker's active spool, as last read
-        self._spool_timer = None
-        self._spool_reading = False
 
     def connect(self):
         pass
@@ -155,66 +127,9 @@ class KlipperPlatform:
             self.core.reactor.unregister_timer(self._check_timer)
             self._check_timer = None
         self._checks = []
-        if self._spool_timer is not None:
-            self.core.reactor.unregister_timer(self._spool_timer)
-            self._spool_timer = None
 
     def ready(self):
         self.sensor = self.printer.lookup_object(f"filament_switch_sensor {self.sensor_name}", None)
-
-    # --- pressure advance --------------------------------------------------
-
-    def pa_activate(self, recorder):
-        """klippy:ready and NFC_PA_SETUP: read Moonraker's active spool while pa_override is on."""
-        if recorder.override and self._spool_timer is None:
-            reactor = self.core.reactor
-            self._spool_timer = reactor.register_timer(self._poll_active_spool, reactor.monotonic())
-
-    def pa_heads(self):
-        return [0]
-
-    def pa_auto_value(self, head):
-        return None  # nothing measures pressure advance here
-
-    def pa_head_spool(self, head):
-        """T0's spool: AFC's loaded lane's spool, else Moonraker's active spool."""
-        if head:
-            return None
-        afc = self.afc()
-        if afc is not None:
-            lane = None
-            with contextlib.suppress(Exception):
-                lane = self.afc_lane_named(afc.function.get_current_lane())
-            try:
-                spool = int(getattr(lane, "spool_id", None) or 0)
-            except (TypeError, ValueError):
-                spool = 0
-            return spool if spool > 0 else None
-        return self._active_spool
-
-    def _poll_active_spool(self, eventtime):
-        if not self._spool_reading:
-            self._spool_reading = True
-            url = self.core.moonraker_url
-
-            def run():
-                try:
-                    spool = read_active_spool(url)
-                except Exception as exc:
-                    LOGGER.debug("lanetag_klipper: active spool: %s", exc)
-                    self.core._post(self._active_spool_read, False, None)
-                else:
-                    self.core._post(self._active_spool_read, True, spool)
-
-            thread = threading.Thread(target=run, name="lanetag_klipper active spool")
-            thread.daemon = True
-            thread.start()
-        return eventtime + ACTIVE_SPOOL_POLL
-
-    def _active_spool_read(self, ok, spool):
-        self._spool_reading = False
-        if ok:
-            self._active_spool = spool
 
     # --- AFC ---------------------------------------------------------------
 
