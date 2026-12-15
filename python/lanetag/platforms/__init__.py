@@ -1,5 +1,5 @@
 """What differs between the firmwares this plugin runs on: how slots are read and
-set, lane_data, camera defaults and status checks. The entry file names
+set, lane_data and status checks. The entry file names
 its platform (qidi/lanetag_klipper.py: Qidi printers on Valve Oil; the
 generic klipper platform has no entry file of its own anymore - it remains
 as the base class qidi extends, and load_config accepts "klipper")."""

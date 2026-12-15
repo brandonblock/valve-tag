@@ -57,3 +57,12 @@ Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
   install sections, and the seven trim test files re-homed off the deleted
   platforms (plugin/lane_tags/remote/pa_setup/pressure_advance/rename
   suites trimmed or retargeted to the klipper platform).
+- 2026-12-15 (QR/camera drop): `tag.py` lost `TECH_CAMERA` and `KIND_QR`
+  (constants only the deleted camera/qr modules and their plugin wiring
+  referenced) and the QR line in the Tag docstring; `ndef.py` lost
+  `text_records()`, the `_URI` regex, the `re` import and the `KIND_QR`
+  branch of `tag_records()` (the QR-text-through-ndef pipeline), plus the
+  QR parenthetical in its `lane_tags.py` status docstring. The files stay
+  style-exempt; these deletions join `tag.py`'s existing describe()
+  trim as recorded divergences. No consumer remains: nothing constructs
+  a `camera`/`qr` kind tag anymore.

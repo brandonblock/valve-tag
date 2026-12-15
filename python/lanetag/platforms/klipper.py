@@ -30,9 +30,6 @@ from ..names import NAME
 from ..spoolman import is_bound
 from ..tag import normalize_color
 
-# Crowsnest/ustreamer behind Mainsail's or Fluidd's nginx.
-QR_URL = "http://127.0.0.1/webcam/?action=snapshot"
-QR_WIDTH = 1024
 # Seconds after SET_SPOOL_ID before the AFC lane is checked for the spool
 # (AFC fetches it from Spoolman after the command returns).
 AFC_CHECK_DELAY = 5.0
@@ -105,8 +102,6 @@ def afc_material(material):
 class KlipperPlatform:
     name = "klipper"
     lane_data_class = LaneData
-    qr_url = QR_URL
-    qr_width = QR_WIDTH
 
     def __init__(self, core, config):
         self.core = core
@@ -374,6 +369,3 @@ class KlipperPlatform:
         if self.sensor is None:
             return []
         return [f"Filament sensor: {'filament present' if self._loaded() else 'empty'}"]
-
-    def qr_args(self):
-        return []

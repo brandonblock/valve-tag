@@ -29,10 +29,7 @@ target-version = "py38"
 extend-exclude = [
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
-    "python/lanetag/camera.py",
     "python/lanetag/lane_tags.py",
-    "python/lanetag/pressure_advance.py",
-    "python/lanetag/qr.py",
     "python/lanetag/remote.py",
     "python/lanetag/tag.py",
     "python/lanetag/tag_writer.py",
@@ -46,8 +43,6 @@ extend-exclude = [
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",
     "tests/test_pa_setup.py",
-    "tests/test_pressure_advance.py",
-    "tests/test_qr.py",
     "tests/test_tag_writer.py",
     "tests/vectors",
 ]
@@ -69,10 +64,7 @@ reportArgumentType = "none"
 exclude = [
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
-    "python/lanetag/camera.py",
     "python/lanetag/lane_tags.py",
-    "python/lanetag/pressure_advance.py",
-    "python/lanetag/qr.py",
     "python/lanetag/remote.py",
     "python/lanetag/tag.py",
     "python/lanetag/tag_writer.py",
@@ -86,8 +78,6 @@ exclude = [
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",
     "tests/test_pa_setup.py",
-    "tests/test_pressure_advance.py",
-    "tests/test_qr.py",
     "tests/test_tag_writer.py",
     "tests/vectors",
 ]

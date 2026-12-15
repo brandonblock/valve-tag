@@ -12,7 +12,7 @@ publishes the spec's `tags` object in an object of its own.
 LaneTag for Klipper has one shared reader that tags are held up to, so it serves no
 lane (`lanes` []) and `tags.lanes` stays empty: the tag of a spool that
 went to a lane is that lane's record's business (section 6). `pending` is
-a scan still waiting for a lane: the tag's UID (None for a QR label) and
+a scan still waiting for a lane: the tag's UID and
 its Spoolman spool ({"tracker": "spoolman", "id": "<id>"}, section 6) or
 None. `assign` takes LANE= (the producer's lane name) and `cancel` dismisses
 the scan. Every key is there from the first status (section 2.2)."""
@@ -53,8 +53,7 @@ def pending_status(scan):
         return None
     spool = getattr(scan, "spool", None)
     spool_id = spool.get("id") if isinstance(spool, dict) else None
-    uid = getattr(scan, "uid", None) if not scan.is_qr else None
-    return {"uid": uid or None,
+    return {"uid": getattr(scan, "uid", None),
             "spool": {"tracker": "spoolman", "id": str(spool_id)} if spool_id else None}
 
 

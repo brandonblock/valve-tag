@@ -16,29 +16,24 @@ is the ESP32 Wi-Fi reader, which also works with it but isn't needed.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
-NFC/RFID filament tags and **Spoolman QR labels** for Qidi printers
+NFC/RFID filament tags for Qidi printers
 running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16
 of the QIDI Box model, via the `qidi` platform. This fork is built and
 tested for the Max 4.
 
-There are two ways to tell the printer which spool you are loading:
+Tell the printer which spool you are loading by holding a tagged spool to
+a USB reader plugged into the printer, or to a
+[network reader](#network-readers).
 
-* **NFC tag:** hold a tagged spool to a USB reader plugged into the printer,
-  or to a [network reader](#network-readers).
-* **Spoolman QR label:** hold the spool's printed Spoolman label up to the
-  printer's own camera. No extra hardware is needed. See
-  [Spoolman QR labels](#spoolman-qr-labels).
-
-Either way, the spool's material and color go to the loaded slot, and with
+The spool's material and color go to the loaded slot, and with
 Spoolman set up the slot also gets the Spoolman spool. On a printer with
 several slots or lanes, a prompt asks where the spool goes; with one
 toolhead, a scan assigns directly.
 
 ```
 NFC tag  ──► decode (Bambu, Creality, OpenSpool, OpenPrintTag, ...) ─┐
-QR label ──► camera ──► decode (Spoolman label, OpenSpool, text) ────┤
                                                                      ▼
-         look up in Spoolman (spool ID from the tag or label, or the tag's UID)
+         look up in Spoolman (spool ID from the tag or the tag's UID)
          ──► one slot: assigned directly; several: prompt or insert filament
          ──► Qidi on Valve Oil: SAVE_VARIABLE slot 16 + VO_SPOOLMAN_SLOT
              other Klipper:  active spool (+ SET_SPOOL_ID on AFC lanes)
@@ -94,8 +89,8 @@ native modules.
 | Elegoo | NTAG21x | all | |
 | Qidi | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | |
 | [SpoolEase](https://spoolease.io) | NTAG21x | all | URL record. |
-| Spoolman references | any NDEF tag | all | `web+spoolman:s-<id>` / `.../spool/show/<id>` links, and [nfc2klipper](https://github.com/bofh69/nfc2klipper) `SPOOL:<id>` text. The same links work as [QR labels](#spoolman-qr-labels). |
-| Plain text | any NDEF tag | all | `PLA:FF0000`, `PETG #00FF00`, `PLA Silk;123456;Brand`. Also as QR codes. |
+| Spoolman references | any NDEF tag | all | `web+spoolman:s-<id>` / `.../spool/show/<id>` links, and [nfc2klipper](https://github.com/bofh69/nfc2klipper) `SPOOL:<id>` text. |
+| Plain text | any NDEF tag | all | `PLA:FF0000`, `PETG #00FF00`, `PLA Silk;123456;Brand` |
 | NDEF on MIFARE Classic, Type 4 (DESFire) | | ACR1552U, PN532 | All of the NDEF formats above. |
 | Any other tag | | all | Its UID is still matched against Spoolman spools. |
 
@@ -198,9 +193,7 @@ prompt_timeout: 90
 spoolman_auto_create: True
 ```
 
-Klipper merges both `[lanetag_klipper]` sections, and yours wins. The QR
-label options start with `qr_`; see
-[Spoolman QR labels](#spoolman-qr-labels).
+Klipper merges both `[lanetag_klipper]` sections, and yours wins.
 
 ## Using it
 
@@ -213,7 +206,7 @@ The same spool after adding it, now matched to Spoolman spool 15:
 
 ![NFC prompt for the same tag showing Spoolman spool 15 and the slot buttons](docs/images/prompt-spoolman-spool.png)
 
-1. Hold a tag to the reader (or scan a [QR label](#spoolman-qr-labels)). On
+1. Hold a tag to the reader. On
    a printer with several slots or lanes, a prompt appears in Mainsail or
    Fluidd, showing the filament and one button per slot;
    empty slots are highlighted.
@@ -224,7 +217,7 @@ The same spool after adding it, now matched to Spoolman spool 15:
    filament ID and color for the touchscreen, and Valve Oil's
    `VO_SPOOLMAN_SLOT` makes it the active spool.
 
-Tags are ignored, and QR scanning is off, while printing unless
+Tags are ignored while printing unless
 `scan_while_printing: True`.
 
 ### Scan feedback
@@ -239,7 +232,7 @@ speaker controls.
 
 When Moonraker has a `[spoolman]` section:
 
-* A tag or QR label that names a spool (a Spoolman label or link,
+* A tag that names a spool (a Spoolman label or link,
   nfc2klipper `SPOOL:`, OpenSpool `spool_id`) selects that spool.
 * Otherwise the tag's UID is looked up in the spools' `card_uids` field,
   in Spoolman's own tag list (Spoolman 0.27 and later) or in nfc2klipper's
@@ -312,7 +305,7 @@ whether the reader answers and offer the lanes for a scanned tag:
   PC/SC reader such as the ACR122U; `null` until a reader was found.
 * LaneTag for Klipper's reader is one shared reader that tags are held up to, so it
   serves no lane and `tags.lanes` stays empty.
-* `pending` is the scan waiting for a lane: its tag UID (`null` for a QR
+* `pending` is the scan waiting for a lane: its tag UID (
   label) and Spoolman spool (`null` without one), or `null`.
 * `assign` with `LANE=` settles it, `cancel` dismisses it.
 
@@ -371,118 +364,6 @@ hardware yet.
 where LaneTag for Klipper's own PN5180 and RC522 drivers do the chip work, has no
 firmware. LaneTag Bridge covers the same chips.)
 
-## Spoolman QR labels
-
-[Spoolman](https://github.com/Donkie/Spoolman) prints a QR code label for
-each spool. LaneTag for Klipper reads those labels with the printer's camera, so a
-spool with a Spoolman label can be loaded without an NFC reader or tag.
-
-### Printing labels
-
-Print the labels from Spoolman's web UI: select spools and choose to print
-QR code labels. Either QR content works:
-
-| Spoolman QR content | Example | |
-|---------------------|---------|--|
-| Compact code (the default) | `WEB+SPOOLMAN:S-15` | Smallest code, easiest to read at a distance. |
-| HTTP link | `http://spoolman.local:7912/spool/show/15` | Also opens the spool in a phone's browser. Makes a denser code. |
-
-These are **spool** labels. Spoolman can also print **filament** labels
-(`WEB+SPOOLMAN:F-<id>`, `.../filament/show/<id>`); those name a filament, not
-a spool, so LaneTag for Klipper does not use them to set a slot.
-
-Print the code large enough for the camera. Each of its small squares needs
-about 2 to 3 camera pixels, so a bigger code reads from further away, and
-the compact code beats the link at the same size.
-
-### Scanning a label
-
-1. Run `NFC_QR_SCAN`, or tap the **SCAN_QR_LABEL** macro in Mainsail, Fluidd
-   or HelixScreen.
-2. A prompt asks you to hold the label up to the camera. Hold it still,
-   facing the camera and well lit, until the slot prompt appears. Laying it
-   flat on the bed also works, but a label seen at a steep angle needs to be
-   larger.
-3. The slot prompt shows the Spoolman spool. Pick a slot or toolhead, or
-   insert the filament into an empty one, exactly as with an NFC tag.
-
-The scan keeps looking for up to 20 seconds (`qr_scan_time`, or
-`NFC_QR_SCAN TIME=<s>`). If it finds nothing, the prompt says so and offers
-**Try again**. `NFC_QR_CANCEL` stops it.
-
-| Printer | Camera | Time per frame |
-|---------|--------|----------------|
-| AD5X, Zmod | 2048x1536, **3rd-party camera**, above and in front of the bed | about 2 s |
-| Creator 5, Zmod | 1280x720, low, looking across the bed | about 2.3 s |
-| AD5X, Kiln OS | 1280x720, decoded at half size | about 1 s |
-
-In testing on Zmod, a printed Spoolman label was read within about 5
-seconds on both printers, then assigned through zmod_afclite. Reports from
-other setups and camera models are welcome.
-
-A label points at a spool, but unlike an NFC tag it has no UID of its own, so
-`bind_card_uid` does not apply to it. The spool must exist in Spoolman; a
-label for a spool that has since been deleted gets "not in Spoolman".
-
-### Other QR codes
-
-The camera also reads QR codes made with any QR generator, using the same
-formats as NFC tags: [OpenSpool](https://openspool.io) JSON
-(`{"protocol":"openspool","type":"PLA","color_hex":"FF0000",...}`) and the
-plain-text forms (`PLA:FF0000`, `PETG #00FF00`, `PLA Silk;123456;Brand`).
-These work without Spoolman. Codes up to version 10 (271 bytes) are read.
-
-### Settings
-
-| Option | Default | |
-|--------|---------|--|
-| `qr_scan_time` | `20` | Seconds to keep looking. |
-| `qr_snapshot_url` | Zmod: `http://127.0.0.1:8080/?action=snapshot`, Kiln OS: `http://127.0.0.1:8090/?action=snapshot` | Camera snapshot URL. The defaults are each firmware's first camera. |
-| `qr_width` | Zmod: `1024`, Kiln OS: `640` | Large frames are scaled down towards this width; small codes are read again from a full-resolution crop. |
-| `qr_decoder` | `auto` | JPEG decoder: `turbojpeg` (libturbojpeg in Zmod's chroot), `pillow` (Kiln OS ships it), `ffmpeg`, or `auto` (the first of these that is available). |
-| `qr_chroot` | `/usr/data/.mod/.zmod` | Zmod: the chroot holding python3 and libturbojpeg. |
-| `qr_ffmpeg` | | Path to ffmpeg; empty finds one on PATH or under `/usr/prog`. |
-
-### If a label is not read
-
-* Each scan keeps its camera frames in `/tmp/lanetag_klipper_qr/` on the printer.
-  Look at them to see what the camera saw: often the label is too small, out
-  of the picture, blurred by movement, or washed out by glare.
-* The Klipper log has the time each frame took (`lanetag_klipper: camera frame ...`).
-* After a scan, `NFC_DUMP` shows the QR code's text.
-* A saved frame can be tried again by hand, over SSH. On Zmod (AD5X and
-  Creator 5):
-
-  ```sh
-  cd /opt/config/mod_data/plugins/lanetag_klipper/python
-  LD_LIBRARY_PATH=/usr/prog/Python-3.8.2/lib:/usr/prog/openssl-1.0.2d/lib \
-    /usr/prog/Python-3.8.2/bin/python3 -m lanetag.camera \
-    --image /tmp/lanetag_klipper_qr/frame01.jpg --verbose
-  ```
-
-  On Kiln OS:
-
-  ```sh
-  cd /data/ad5x/plugins/lanetag_klipper/python
-  python3 -m lanetag.camera --image /tmp/lanetag_klipper_qr/frame01.jpg --verbose
-  ```
-
-  It prints the code's text, e.g. `{"frames": 1, "text": "WEB+SPOOLMAN:S-5"}`,
-  or `"no QR code found"`.
-
-### How it works
-
-`NFC_QR_SCAN` starts a low-priority child process (`python/lanetag/camera.py`),
-so Klipper itself does none of the image work. It fetches snapshots from the
-camera streamer and turns each into a grayscale frame: with Pillow on Kiln
-OS, with libturbojpeg in Zmod's chroot on Zmod (or with the firmware's
-ffmpeg where its build can; the Creator 5's cannot). A QR reader written in
-pure Python (`python/lanetag/qr.py`) then decodes it. The reader copes with
-labels that are turned, tilted, or foreshortened to a third of their
-height, as a label lying on the bed looks to the Creator 5's low camera.
-The text it finds then takes the same path as an NFC tag's: the decoders,
-the Spoolman lookup and the slot prompt.
-
 ## Commands
 
 | Command | |
@@ -495,17 +376,15 @@ the Spoolman lookup and the slot prompt.
 | `NFC_DUMP [RAW=1]` | Everything read from the last tag; `RAW=1` adds a memory dump. |
 | `NFC_RESCAN` | Read the tag on the reader again. |
 | `NFC_TEST_SCAN TEXT=PLA:FF0000` / `SPOOL=<id>` / `UID=<hex>` | Simulate a scan, to try the prompt and Spoolman flow without a reader. |
-| `NFC_QR_SCAN [TIME=<s>]` | Read a Spoolman QR label with the printer camera (the `SCAN_QR_LABEL` macro runs this). |
-| `NFC_QR_CANCEL` | Stop looking for a QR label. |
 | `NFC_ENABLE` / `NFC_DISABLE` | Resume or ignore scans. |
 | `NFC_SCREEN CLIENT=<name> LEASE=<s>` | For a printer screen that draws its own slot picker, such as [LaneTag for HelixScreen](https://github.com/DIEHARDave/lanetag-helixscreen). While the lease lasts, no slot prompt goes to Mainsail or Fluidd. The screen renews it; when it runs out, the prompt goes to the web UI again, also for a tag already waiting. `LEASE=0` ends it. Screens renew through the `lanetag_klipper/screen` endpoint instead ([docs/remote-api.md](docs/remote-api.md)), so the renewals stay out of the console. |
 | `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. The same images LaneTag Station Wi-Fi writes. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
 
 `printer.lanetag_klipper` reports `state`, `reader`, `error`, `pending`,
-`qr_scanning`, `remote` (the outcome of the last network reader scan) and
+`remote` (the outcome of the last network reader scan) and
 the `last` scan (UID, format, material, color, spool ID) for macros and
-other clients. A QR scan has an empty UID. `screen` names the screen holding
+other clients. `screen` names the screen holding
 the slot prompt (empty when none does), and while a tag waits, `choices`
 holds what the prompt offers: `hint`, `create_spool`, and `slots` (each with
 `slot`, `label`, `material`, `color`, `loaded`).
@@ -544,23 +423,17 @@ make check
 The gate runs ruff format and lint over the non-exempt files, basedpyright,
 and pytest. The reader tests need a POSIX system (`fcntl`,
 `termios`): Linux or macOS, or WSL on Windows. Keep the code compatible
-with Python 3.8, the oldest interpreter the tree documents. The Pillow
-camera tests run when Pillow is installed.
+with Python 3.8, the oldest interpreter the tree documents.
 
 Firmware specifics live in `python/lanetag/platforms/`: `klipper.py` (the
 generic base) and `qidi.py` (the Valve Oil external spool) read and set the
-slots, pick the lane_data writer and the camera defaults. Everything else
+slots and pick the lane_data writer. Everything else
 is shared. `qidi/lanetag_klipper.py` is the qidi entry point (linked into
 the running Klipper's extras by `qidi/reconcile.sh`), which also carries
 the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
 `uninstall.sh`).
 `python/lanetag/names.py` has the names, and `UPSTREAM.md` documents which
 files stay byte-identical to upstream for cherry-picks.
-
-The QR tests decode reference codes in `tests/vectors/qr/codes.json`. To
-regenerate them, run `tests/vectors/qr/make_codes.py`, which needs
-[segno](https://github.com/heuer/segno) (`pip install segno`); the plugin and
-the tests themselves do not.
 
 ## Credits
 
@@ -577,10 +450,7 @@ the tests themselves do not.
 * [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research.
   The test vectors in `tests/vectors/openprinttag` are MIT licensed; see the
   LICENSE file there.
-* [Spoolman](https://github.com/Donkie/Spoolman) by Donkie, whose QR labels
-  LaneTag for Klipper reads. The QR reader in `python/lanetag/qr.py` is written from the QR
-  code standard (ISO/IEC 18004) and follows the detector design ZXing made
-  common. Its reference codes were made with [segno](https://github.com/heuer/segno).
+* [Spoolman](https://github.com/Donkie/Spoolman) by Donkie.
 * [nfc2klipper](https://github.com/bofh69/nfc2klipper) and
   [klipper-nfc-daemon](https://github.com/DIEHARDave/klipper-nfc-daemon) for
   the Spoolman conventions and the scan-then-pick-a-slot flow.

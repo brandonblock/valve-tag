@@ -9,10 +9,6 @@ the choice into the printer's slots. Inserting the filament into a free
 slot while the prompt is open picks that slot, which also works with
 screens that cannot show prompts.
 
-NFC_QR_SCAN reads a QR label (Spoolman, OpenSpool JSON, text) through the
-printer camera instead. The camera module does that in a child process;
-its text then takes the same path as a tag's.
-
 Network readers (LaneTag Station Wi-Fi) send their raw tag reads to webhooks
 endpoints that Moonraker publishes (lanetag_klipper/scan, ...; remote.py); those
 take the same path too.
@@ -20,18 +16,13 @@ take the same path too.
 After an assignment the slot's Moonraker lane_data entry gets the spool's
 details (lane_data.py), for OrcaSlicer."""
 
-import contextlib
-import json
 import logging
 import os
 import re
-import subprocess
-import sys
 import threading
 import time
 
 from . import decoders, tag_writer
-from .camera import DECODERS as QR_DECODERS
 from .decoders import vendors
 from .decoders.crypto import key_matches
 from .decoders.ndef import text_message, type2_image
@@ -51,16 +42,12 @@ from .spoolman import (
     spool_title,
     tag_format,
 )
-from .tag import KIND_QR, KIND_TYPE2, TECH_CAMERA, TECH_ISO14443A, Tag
+from .tag import KIND_TYPE2, TECH_ISO14443A, Tag
 
 LOGGER = logging.getLogger(NAME)
 LANE_DATA_MODES = ("auto", "always", "off")
-# The directory holding the lanetag package, for the camera child process.
-PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The plugin's clone (python/lanetag/ is two levels down).
-PLUGIN_DIR = os.path.dirname(PACKAGE_DIR)
-# The last camera scan's frames, to see why a label was not read.
-QR_FRAMES_DIR = "/tmp/lanetag_klipper_qr"
+PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SPOOLMAN_REMOTE_METHOD = "spoolman_set_active_spool"
 # Seconds after klippy:ready before an install with the old names moves.
@@ -101,13 +88,9 @@ class Scan:
     def tag_format(self):
         return tag_format(self.tag.kind, self.filament)
 
-    @property
-    def is_qr(self):
-        return self.tag.kind == KIND_QR
-
     def source(self):
-        """What was scanned, for messages: "tag 04A1..." or "QR code"."""
-        return "QR code" if self.is_qr else "tag " + self.uid
+        """What was scanned, for messages: "tag 04A1..."."""
+        return "tag " + self.uid
 
     def title(self):
         if self.spool is not None:
@@ -173,11 +156,6 @@ class LaneTagKlipper:
         self.disabled_formats = [
             f.strip() for f in config.get("disabled_formats", "").split(",") if f.strip()
         ]
-        self.qr_url = config.get("qr_snapshot_url", self.platform.qr_url)
-        self.qr_decoder = config.getchoice("qr_decoder", {d: d for d in QR_DECODERS}, "auto")
-        self.qr_ffmpeg = config.get("qr_ffmpeg", "")
-        self.qr_scan_time = config.getfloat("qr_scan_time", 20.0, minval=1.0, maxval=120.0)
-        self.qr_width = config.getint("qr_width", self.platform.qr_width, minval=320, maxval=4096)
         self.scan_gcode = config.get("scan_gcode", "").strip()
         self.scan_error_gcode = config.get("scan_error_gcode", "").strip()
         moonraker_url = config.get("moonraker_url", "http://127.0.0.1:7125")
@@ -221,9 +199,6 @@ class LaneTagKlipper:
         self._stop = threading.Event()
         self._ready_since = None  # time.monotonic() at klippy:ready
         self._rescan = threading.Event()
-        self._qr_process = None  # camera child process while scanning
-        self._qr_prompt = False  # the "hold the label up" prompt is shown
-        self._qr_error = ""  # why the last camera scan found nothing
         # NFC_WRITE: the job the reader thread writes onto the next tag, and
         # what the status shows about it.
         self._write_job = None
@@ -255,8 +230,6 @@ class LaneTagKlipper:
                 "NFC_TEST_SCAN",
                 "Simulate a scan without a reader: TEXT=PLA:FF0000, SPOOL=<id> or UID=<hex>",
             ),
-            ("NFC_QR_SCAN", "Read a spool's QR label with the printer camera [TIME=<s>]"),
-            ("NFC_QR_CANCEL", "Stop looking for a QR label"),
             (
                 "NFC_WRITE",
                 "Write a spool to the next tag on the reader: NFC_WRITE"
@@ -401,7 +374,6 @@ class LaneTagKlipper:
         # thread must release the reader first.
         self._stop.set()
         self._rescan.set()
-        self._kill_qr()
         if self._thread is not None:
             self._thread.join(3.0)
             self._thread = None
@@ -539,8 +511,8 @@ class LaneTagKlipper:
         return True
 
     def _process(self, tag):
-        """Decode a tag and find its spool (worker thread: a polled read,
-        a network reader's scan or a QR label)."""
+        """Decode a tag and find its spool (worker thread: a polled read or
+        a network reader's scan)."""
         return self._lookup(tag)
 
     def _lookup(self, tag):
@@ -564,7 +536,6 @@ class LaneTagKlipper:
                     scan.spool = self.spoolman.get_spool(spool_id)
                 except SpoolmanError as exc:
                     LOGGER.info("lanetag_klipper: tag spool ID %s: %s", spool_id, exc)
-            # QR codes have no UID to look up.
             if scan.spool is None and tag.uid:
                 scan.spool = self.spoolman.find_spool_by_uid(tag.uid_hex)
             if scan.spool is None and self.match_filament and filament is not None:
@@ -704,7 +675,6 @@ class LaneTagKlipper:
 
     def _show_prompt(self, scan, slots=None, keep_deadline=False, eventtime=None):
         slots = slots or self._slots()
-        self._qr_prompt = False  # this prompt replaces the camera one
         self._choices = {
             "hint": self._slot_hint(slots),
             "create_spool": bool(
@@ -762,7 +732,7 @@ class LaneTagKlipper:
         elif scan.spoolman_note:
             details.append(scan.spoolman_note)
         if scan.filament is not None:
-            details.append(scan.filament.fmt + (" QR code" if scan.is_qr else " tag"))
+            details.append(scan.filament.fmt + " tag")
         self._prompt(f"prompt_text {clean(' - '.join(details))}")
         self._prompt(f"prompt_text {self._slot_hint(slots)}")
         numbers = sorted(slots["slots"])
@@ -1103,8 +1073,6 @@ class LaneTagKlipper:
         if self.last is not None:
             age = time.time() - self.last.time
             lines.append(f"Last scan ({self.last.source()}), {int(age)}s ago: {self.last.title()}")
-        if self._qr_process is not None:
-            lines.append("Looking for a QR label with the camera")
         if self.pending is not None:
             lines.append(f"Waiting for a slot for {self.pending.title()}")
         lines.append(
@@ -1128,9 +1096,7 @@ class LaneTagKlipper:
                 f"{sector}={key}" for sector, key in sorted(scan.tag.sector_keys.items())
             )
             lines.append("Sectors opened: " + opened)
-        if scan.is_qr:
-            lines.append(f"QR text: {scan.tag.memory.decode('utf-8', 'replace')[:300]}")
-        for record in [] if scan.is_qr else scan.records:
+        for record in scan.records:
             if record.is_uri():
                 lines.append(f"NDEF URI: {record.uri()}")
             elif record.is_text() or record.mime in ("application/json", "text/plain"):
@@ -1176,139 +1142,6 @@ class LaneTagKlipper:
         )
         scan = self._wait_background(self._process, tag)
         self._handle_scan(scan, self.gcode.run_script_from_command)
-
-    # Camera QR labels ----------------------------------------------------
-
-    def cmd_NFC_QR_SCAN(self, gcmd):
-        if self._qr_process is not None:
-            raise gcmd.error("NFC: already looking for a QR label")
-        if self._printing() and not self.scan_while_printing:
-            raise gcmd.error("NFC: QR scanning is off while printing (scan_while_printing)")
-        seconds = gcmd.get_float("TIME", self.qr_scan_time, minval=1.0, maxval=120.0)
-        command = [
-            sys.executable,
-            "-m",
-            "lanetag.camera",
-            "--url",
-            self.qr_url,
-            "--time",
-            f"{seconds:g}",
-            "--width",
-            str(self.qr_width),
-            "--nice",
-            "19",
-            "--verbose",
-            "--save-dir",
-            QR_FRAMES_DIR,
-            "--decoder",
-            self.qr_decoder,
-        ] + self.platform.qr_args()
-        if self.qr_ffmpeg:
-            command += ["--ffmpeg", self.qr_ffmpeg]
-        env = dict(os.environ)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (PACKAGE_DIR, env.get("PYTHONPATH")) if p)
-        try:
-            process = subprocess.Popen(
-                command,
-                cwd=PACKAGE_DIR,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        except OSError as exc:
-            raise gcmd.error(f"NFC: could not start the camera scan: {exc}") from exc
-        self._qr_process = process
-        self._qr_error = ""
-        # A printer screen holding the lease shows the scan itself (its QR
-        # button turns into Stop QR): no second dialog on top of it.
-        if not self._screen_active():
-            self._prompt("prompt_begin NFC: QR label")
-            self._prompt(
-                f"prompt_text Hold the spool's QR label up to the camera ({int(seconds)} s)"
-            )
-            self._prompt("prompt_footer_button Cancel|NFC_QR_CANCEL|error")
-            self._prompt("prompt_show")
-            self._qr_prompt = True
-        gcmd.respond_info(f"NFC: looking for a QR label for {int(seconds)} s")
-        thread = threading.Thread(
-            target=self._qr_wait, args=(process, seconds), name="lanetag_klipper camera"
-        )
-        thread.daemon = True
-        thread.start()
-
-    def _qr_wait(self, process, seconds):
-        """Wait for the camera process, then decode and look up its text
-        like a tag (worker thread)."""
-        try:
-            out, err = process.communicate(timeout=seconds + 60.0)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            out, err = process.communicate()
-        result = {}
-        for line in reversed(out.decode("utf-8", "replace").splitlines()):
-            try:
-                result = json.loads(line)
-                break
-            except ValueError:
-                continue
-        for line in err.decode("utf-8", "replace").splitlines():
-            if line.startswith(("frame ", "decoder: ")):
-                LOGGER.info("lanetag_klipper: camera %s", line)
-        if not result:
-            message = err.decode("utf-8", "replace").strip().splitlines()
-            LOGGER.warning(
-                "lanetag_klipper: camera scan failed: %s", err.decode("utf-8", "replace")
-            )
-            result = {"error": f"camera scan failed{': ' + message[-1] if message else ''}"}
-        scan = None
-        if "text" in result:
-            tag = Tag(b"", TECH_CAMERA, KIND_QR, result["text"].encode("utf-8"), reader="camera")
-            scan = self._process(tag)
-        self._post(self._qr_done, process, scan, result.get("error"))
-
-    def _qr_done(self, process, scan, error):
-        if process is not self._qr_process:
-            return  # cancelled
-        self._qr_process = None
-        if self._qr_prompt:
-            self._prompt("prompt_end")
-            self._qr_prompt = False
-        if scan is not None:
-            self._handle_scan(scan)
-            return
-        self.gcode.respond_info(f"NFC: {error}")
-        self._qr_error = error[:1].upper() + error[1:]
-        if self._screen_active():
-            return  # the screen shows qr_error itself
-        # Say so on the screen too, where the scan was started.
-        self._prompt("prompt_begin NFC: QR label")
-        self._prompt(f"prompt_text {(error[:1].upper() + error[1:]).replace('|', '/')}")
-        self._prompt("prompt_text Hold the label still, close to the camera and well lit")
-        self._prompt("prompt_footer_button Try again|NFC_QR_SCAN|primary")
-        self._prompt("prompt_footer_button Close|NFC_QR_CANCEL|secondary")
-        self._prompt("prompt_show")
-        self._qr_prompt = True
-
-    def _kill_qr(self):
-        process, self._qr_process = self._qr_process, None
-        if process is not None:
-            with contextlib.suppress(OSError):
-                process.kill()
-
-    def cmd_NFC_QR_CANCEL(self, gcmd):
-        if self._qr_process is None:
-            if self._qr_prompt:  # the "nothing found" prompt
-                self._prompt("prompt_end")
-                self._qr_prompt = False
-            else:
-                gcmd.respond_info("NFC: not looking for a QR label")
-            return
-        self._kill_qr()
-        if self._qr_prompt:
-            self._prompt("prompt_end")
-            self._qr_prompt = False
-        gcmd.respond_info("NFC: stopped looking for a QR label")
 
     def cmd_NFC_WRITE(self, gcmd):
         if self.reader_state != "connected":
@@ -1530,10 +1363,6 @@ class LaneTagKlipper:
             "state": self.reader_state,
             "error": self.reader_error,
             "pending": self.pending is not None,
-            "qr_scanning": self._qr_process is not None,
-            # Why the last camera scan found nothing ("" once one starts),
-            # for a printer screen that shows the scan without the prompt.
-            "qr_error": self._qr_error,
             "last": self.last.summary() if self.last is not None else None,
             # The printer screen holding the slot prompt, and what it offers.
             "screen": self._screen if self._screen_active(eventtime) else "",
