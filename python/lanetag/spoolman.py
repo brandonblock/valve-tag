@@ -107,8 +107,7 @@ TAG_KIND_FORMATS = {
 
 
 def tag_format(kind, filament):
-    """Spoolman's tag "format": the decoder that read it (as LaneTag Station Wi-Fi sends
-    it), else the chip family."""
+    """Spoolman's tag "format": the decoder that read it, else the chip family."""
     if filament is not None and filament.fmt and filament.fmt != "Text":
         return filament.fmt.lower()
     return TAG_KIND_FORMATS.get(kind)

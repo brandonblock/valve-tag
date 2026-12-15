@@ -9,10 +9,6 @@ the choice into the printer's slots. Inserting the filament into a free
 slot while the prompt is open picks that slot, which also works with
 screens that cannot show prompts.
 
-Network readers (LaneTag Station Wi-Fi) send their raw tag reads to webhooks
-endpoints that Moonraker publishes (lanetag_klipper/scan, ...; remote.py); those
-take the same path too.
-
 After an assignment the slot's Moonraker lane_data entry gets the spool's
 details (lane_data.py), for OrcaSlicer."""
 
@@ -28,11 +24,10 @@ from .decoders.crypto import key_matches
 from .decoders.ndef import text_message, type2_image
 from .lane_tags import OBJECT_NAME as LANE_TAGS_OBJECT
 from .lane_tags import LaneTags, reader_details
-from .names import ENDPOINT_PREFIXES, LEGACY_NAMES, NAME
+from .names import LEGACY_NAMES, NAME
 from .platforms import make_platform
 from .readers.base import ReaderError
 from .readers.detect import READER_TYPES, open_reader
-from .remote import API_VERSION, RemoteError, tag_from_json
 from .spoolman import (
     Spoolman,
     SpoolmanError,
@@ -52,7 +47,6 @@ PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPOOLMAN_REMOTE_METHOD = "spoolman_set_active_spool"
 # Seconds after klippy:ready before an install with the old names moves.
 MIGRATE_DELAY = 10.0
-REMOTE_ENDPOINTS = ("scan", "assign", "cancel", "info", "screen")
 # The Klipper object's second name, for consumers from before the rename.
 OLD_OBJECT_NAME = "ff_nfc"
 INSERT_POLL = 1.0
@@ -169,7 +163,6 @@ class LaneTagKlipper:
             else None
         )
         self._yielded_to = None  # the producer last left lane_data to
-        self.remote_result = None  # outcome of the last network scan
         self.settings = self._vendor_settings(config)
         self.excluded_ports = []
         for mcu in config.get_prefix_sections("mcu"):
@@ -188,11 +181,6 @@ class LaneTagKlipper:
         self._lifecycle_last = 0.0
         self.prompt_open = False
         self._prompt_deadline = None
-        self._choices = None  # the slots offered for the pending scan
-        # A printer screen (the HelixScreen plugin) that shows its own slot
-        # picker holds a lease; while it lasts, no web prompt is sent.
-        self._screen = ""
-        self._screen_until = 0.0
         self._slots_before = {}
         self._timer = None
         self._thread = None
@@ -218,11 +206,6 @@ class LaneTagKlipper:
                 " and the active spool (the preset stays)",
             ),
             ("NFC_PROMPT", "Show the slot prompt for the last scanned tag again"),
-            (
-                "NFC_SCREEN",
-                "A printer screen shows the slot picker instead of the web"
-                " prompt: NFC_SCREEN CLIENT=<name> LEASE=<s> (0 ends it)",
-            ),
             ("NFC_CREATE_SPOOL", "Add the scanned tag's filament to Spoolman"),
             ("NFC_DUMP", "Print everything read from the last tag (RAW=1 adds memory)"),
             ("NFC_RESCAN", "Read the tag on the reader again"),
@@ -244,9 +227,6 @@ class LaneTagKlipper:
         # lane-status-spec section 2.4: registered with the config, before
         # klippy:ready, as UIs read the object list once.
         self.printer.add_object(LANE_TAGS_OBJECT, LaneTags(self))
-        for prefix in ENDPOINT_PREFIXES:
-            for name in REMOTE_ENDPOINTS:
-                self.webhooks.register_endpoint(prefix + "/" + name, self._endpoint(name))
         self.printer.register_event_handler("klippy:connect", self._handle_connect)
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
         self.printer.register_event_handler("klippy:disconnect", self._handle_disconnect)
@@ -293,12 +273,11 @@ class LaneTagKlipper:
         self.platform.connect()
 
     def _add_old_object_name(self):
-        """The object is also printer.ff_nfc, its name up to v0.11: releases
-        of LaneTag Station Wi-Fi and LaneTag OrcaSync from
-        before the rename look the plugin up by it. Added at klippy:connect,
-        once every config section is loaded, and only while no other object
-        has the name (an [ff_nfc] section left beside [lanetag_klipper]
-        holds settings under it)."""
+        """The object is also printer.ff_nfc, its name up to v0.11: consumers
+        written against the old name look the plugin up by it. Added at
+        klippy:connect, once every config section is loaded, and only while
+        no other object has the name (an [ff_nfc] section left beside
+        [lanetag_klipper] holds settings under it)."""
         old = OLD_OBJECT_NAME
         if self.name != old and self.printer.lookup_object(old, None) is None:
             self.printer.add_object(old, self)
@@ -512,7 +491,7 @@ class LaneTagKlipper:
 
     def _process(self, tag):
         """Decode a tag and find its spool (worker thread: a polled read or
-        a network reader's scan)."""
+        a simulated one)."""
         return self._lookup(tag)
 
     def _lookup(self, tag):
@@ -588,15 +567,13 @@ class LaneTagKlipper:
         state = stats.get_status(self.reactor.monotonic()).get("state")
         return state in ("printing", "paused")
 
-    def _handle_scan(self, scan, run_gcode=None, slot=None, messages=None):
-        """Show the prompt for a scan, or assign it to slot straight away
-        when the reader names one (a reader fixed to a slot). run_gcode is
-        given when called from a G-code command (NFC_TEST_SCAN), where
-        run_script would deadlock. Returns what happened: "prompt",
-        "assigned", "disabled", "printing", "no_data", "no_slot" or
-        "error"; messages collects what a direct assignment reported.
-        Runs scan_gcode / scan_error_gcode on the outcome when set."""
-        outcome = self._route_scan(scan, run_gcode, slot, messages)
+    def _handle_scan(self, scan, run_gcode=None):
+        """Show the prompt for a scan. run_gcode is given when called from a
+        G-code command (NFC_TEST_SCAN), where run_script would deadlock.
+        Returns what happened: "prompt", "assigned", "disabled",
+        "printing" or "no_data". Runs scan_gcode / scan_error_gcode on the
+        outcome when set."""
+        outcome = self._route_scan(scan, run_gcode)
         if outcome != "disabled":
             self._signal(outcome in ("prompt", "assigned"), run_gcode)
         return outcome
@@ -612,7 +589,7 @@ class LaneTagKlipper:
                     f"NFC: {'scan_gcode' if good else 'scan_error_gcode'} failed: {exc}"
                 )
 
-    def _route_scan(self, scan, run_gcode, slot, messages):
+    def _route_scan(self, scan, run_gcode):
         self.last = scan
         if not self.enabled:
             return "disabled"
@@ -628,8 +605,6 @@ class LaneTagKlipper:
             )
             return "no_data"
         slots = self._slots()
-        if slot is not None:
-            return self._assign_direct(scan, slot, slots, run_gcode, messages)
         if len(slots["slots"]) <= 1:
             self._assign_outside_command(scan, 1, run_gcode)
             return "assigned"
@@ -668,14 +643,9 @@ class LaneTagKlipper:
     def _prompt(self, line):
         self.gcode.respond_raw("// action:" + line.replace("\n", " "))
 
-    def _screen_active(self, eventtime=None):
-        if eventtime is None:
-            eventtime = self.reactor.monotonic()
-        return bool(self._screen) and eventtime < self._screen_until
-
-    def _show_prompt(self, scan, slots=None, keep_deadline=False, eventtime=None):
+    def _show_prompt(self, scan, slots=None, keep_deadline=False):
         slots = slots or self._slots()
-        self._choices = {
+        choices = {
             "hint": self._slot_hint(slots),
             "create_spool": bool(
                 scan.spool is None
@@ -696,13 +666,7 @@ class LaneTagKlipper:
                 for n in sorted(slots["slots"])
             ],
         }
-        if self._screen_active(eventtime):
-            # The screen draws its own picker from get_status()["choices"].
-            if self.prompt_open:
-                self._prompt("prompt_end")
-            self.prompt_open = False
-        else:
-            self._show_web_prompt(scan, slots)
+        self._show_web_prompt(scan, slots, choices)
         if not keep_deadline:
             self._prompt_deadline = (
                 self.reactor.monotonic() + self.prompt_timeout if self.prompt_timeout else None
@@ -716,7 +680,7 @@ class LaneTagKlipper:
             hint += ", or insert the filament into an empty one"
         return hint
 
-    def _show_web_prompt(self, scan, slots):
+    def _show_web_prompt(self, scan, slots, choices):
         def clean(text):
             return str(text).replace("|", "/")
 
@@ -747,7 +711,7 @@ class LaneTagKlipper:
             self._prompt(f"prompt_button {clean(label)}|NFC_ASSIGN SLOT={int(n)}|{style}")
             if index % 4 == 3 or index == len(numbers) - 1:
                 self._prompt("prompt_button_group_end")
-        if self._choices["create_spool"]:
+        if choices["create_spool"]:
             self._prompt("prompt_footer_button Add to Spoolman|NFC_CREATE_SPOOL|info")
         self._prompt("prompt_footer_button Cancel|NFC_CANCEL|error")
         self._prompt("prompt_show")
@@ -758,7 +722,6 @@ class LaneTagKlipper:
             self._prompt("prompt_end")
         self.prompt_open = False
         self.pending = None
-        self._choices = None
         self._prompt_deadline = None
         if self._timer is not None:
             self.reactor.update_timer(self._timer, self.reactor.NEVER)
@@ -772,10 +735,6 @@ class LaneTagKlipper:
             self.gcode.respond_info(f"NFC: no slot chosen for {self.pending.title()}")
             self._close_prompt()
             return self.reactor.NEVER
-        if not self.prompt_open and not self._screen_active(eventtime):
-            # The screen that drew the picker went away: fall back to the web
-            # prompt, keeping the time left.
-            self._show_prompt(self.pending, keep_deadline=True, eventtime=eventtime)
         if self.assign_on_insert:
             slots = self._slots()
             if slots["presence"]:
@@ -789,28 +748,6 @@ class LaneTagKlipper:
         return eventtime + INSERT_POLL
 
     # Assignment -----------------------------------------------------------
-
-    def _assign_direct(self, scan, slot_number, slots, run_gcode=None, messages=None):
-        """Assign without a prompt, for a reader fixed to one slot."""
-        messages = messages if messages is not None else []
-
-        def respond(message):
-            messages.append(message)
-            self.gcode.respond_info(message)
-
-        if slot_number not in slots["slots"]:
-            kind = "toolhead" if slots["toolchanger"] else "slot"
-            respond(
-                f"NFC: {scan.source()} is for {kind} {slot_number},"
-                " which this printer does not have"
-            )
-            return "no_slot"
-        try:
-            self._assign(scan, slot_number, respond, run_gcode or self.gcode.run_script)
-        except Exception as exc:
-            respond(f"NFC: {exc}")
-            return "error"
-        return "assigned"
 
     def _assign_outside_command(self, scan, slot_number, run_gcode=None):
         """Assign from a reactor callback rather than a G-code command."""
@@ -1004,31 +941,6 @@ class LaneTagKlipper:
         slots = self._slots()
         self._slots_before = {n: s["loaded"] for n, s in slots["slots"].items()}
         self._show_prompt(self.last, slots)
-
-    def cmd_NFC_SCREEN(self, gcmd):
-        """A printer screen takes over the slot prompt for LEASE seconds and
-        renews it while it runs; when the lease ends, the web prompt is back."""
-        self._set_screen(
-            gcmd.get("CLIENT", "screen"), gcmd.get_float("LEASE", 90.0, minval=0.0, maxval=3600.0)
-        )
-
-    def _set_screen(self, client, lease):
-        """Shared by NFC_SCREEN and the lanetag_klipper/screen endpoint. A screen that
-        renews its lease every few minutes calls the endpoint, so the renewal
-        does not show up in the Mainsail or Fluidd console."""
-        client = str(client).strip()[:40] or "screen"
-        now = self.reactor.monotonic()
-        if lease <= 0.0:
-            if client == self._screen:
-                self._screen, self._screen_until = "", 0.0
-        else:
-            self._screen, self._screen_until = client, now + lease
-            if self.prompt_open and self.pending is not None:
-                # A web prompt already up moves to the screen.
-                self._prompt("prompt_end")
-                self.prompt_open = False
-        if self.pending is not None and self._timer is not None:
-            self.reactor.update_timer(self._timer, now)
 
     def cmd_NFC_CREATE_SPOOL(self, gcmd):
         scan = self.pending or self.last
@@ -1239,134 +1151,14 @@ class LaneTagKlipper:
         self._close_prompt()
         gcmd.respond_info("NFC: scanning disabled")
 
-    # Network readers ----------------------------------------------------
-    #
-    # Klipper webhooks endpoints, which Moonraker publishes as
-    # http://<printer>:7125/printer/lanetag_klipper/<name> (and, for network
-    # readers from before the rename, /printer/ff_nfc/<name>). Handlers run on the reactor and
-    # must answer at once; an exception other than command_error would shut
-    # Klipper down.
-
-    def _endpoint(self, name):
-        handler = getattr(self, "_ep_" + name)
-
-        def run(web_request):
-            try:
-                result = handler(web_request)
-            except self.printer.command_error:
-                raise
-            except Exception as exc:
-                LOGGER.exception("lanetag_klipper: %s failed", name)
-                raise self.printer.command_error(f"NFC: {exc}") from exc
-            web_request.send(result)
-
-        return run
-
-    def _slots_summary(self):
-        slots = self._slots()
-        return {
-            "toolchanger": slots["toolchanger"],
-            "current": slots["current"],
-            "slots": [
-                dict(slots["slots"][n], slot=n, label=self._slot_label(slots, n))
-                for n in sorted(slots["slots"])
-            ],
-        }
-
-    def _ep_info(self, web_request):
-        data = {
-            "plugin": NAME,
-            "object": self.name,
-            "api": API_VERSION,
-            "enabled": self.enabled,
-            "printing": self._printing(),
-            "remote": self.remote_result,
-            "pending": self.pending.summary() if self.pending is not None else None,
-        }
-        data.update(self._slots_summary())
-        return data
-
-    def _ep_scan(self, web_request):
-        """A tag read by a network reader. Decoding and the Spoolman lookup
-        run on a thread, like a USB reader's; the outcome appears as
-        printer.lanetag_klipper.remote under the returned id."""
-        try:
-            tag = tag_from_json(web_request.params)
-        except RemoteError as exc:
-            raise self.printer.command_error(f"NFC: {exc}") from exc
-        # A reader fixed to a slot names it; the scan then skips the prompt.
-        slot = web_request.params.get("slot") or None
-        if slot is not None and (not isinstance(slot, int) or slot < 1):
-            raise self.printer.command_error("NFC: slot must be a slot number")
-        if tag.incomplete:
-            return {"accepted": False, "outcome": "incomplete"}
-        scan_id = os.urandom(4).hex()
-        LOGGER.info("lanetag_klipper: tag %s from %s (%s)", tag.uid_hex, tag.reader, scan_id)
-
-        def run():
-            try:
-                scan = self._process(tag)
-            except Exception as exc:
-                LOGGER.exception("lanetag_klipper: network scan failed")
-                self._post(self._remote_failed, scan_id, str(exc))
-                return
-            self._post(self._remote_done, scan_id, scan, slot)
-
-        thread = threading.Thread(target=run, name="lanetag_klipper network scan")
-        thread.daemon = True
-        thread.start()
-        return {"accepted": True, "id": scan_id}
-
-    def _remote_done(self, scan_id, scan, slot=None):
-        messages = []
-        outcome = self._handle_scan(scan, slot=slot, messages=messages)
-        self.remote_result = {
-            "id": scan_id,
-            "outcome": outcome,
-            "scan": scan.summary(),
-            "spoolman": scan.spoolman_note,
-            "slot": slot,
-            "message": " ".join(messages),
-        }
-
-    def _remote_failed(self, scan_id, error):
-        self.remote_result = {"id": scan_id, "outcome": "error", "error": error}
-
-    def _ep_assign(self, web_request):
-        slot = web_request.get_int("slot")
-        scan = self.pending
-        if scan is None:
-            raise self.printer.command_error("NFC: no scanned tag is waiting for a slot")
-        messages = []
-        self._close_prompt()
-        self._assign(scan, slot, messages.append, self.gcode.run_script)
-        for message in messages:
-            self.gcode.respond_info(message)
-        return {"message": " ".join(messages), "scan": scan.summary()}
-
-    def _ep_cancel(self, web_request):
-        self._close_prompt()
-        return {}
-
-    def _ep_screen(self, web_request):
-        lease = web_request.get_float("lease", 90.0)
-        if not 0.0 <= lease <= 3600.0:
-            raise self.printer.command_error("NFC: lease must be 0 to 3600 seconds")
-        self._set_screen(web_request.get_str("client", "screen"), lease)
-        return {"screen": self._screen}
-
     def get_status(self, eventtime):
         return {
             "enabled": self.enabled,
-            "remote": self.remote_result,
             "reader": self.reader_name,
             "state": self.reader_state,
             "error": self.reader_error,
             "pending": self.pending is not None,
             "last": self.last.summary() if self.last is not None else None,
-            # The printer screen holding the slot prompt, and what it offers.
-            "screen": self._screen if self._screen_active(eventtime) else "",
-            "choices": self._choices if self.pending is not None else None,
             # NFC_WRITE: state waiting|done|failed, title, format, message.
             "write": self._write,
         }

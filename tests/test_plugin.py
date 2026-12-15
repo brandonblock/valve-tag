@@ -117,10 +117,6 @@ class FakeWebhooks:
     def __init__(self):
         self._remote_methods = {}
         self.calls = []
-        self.endpoints = {}
-
-    def register_endpoint(self, path, callback):
-        self.endpoints[path] = callback
 
     def call_remote_method(self, method, **kwargs):
         self.calls.append((method, kwargs))

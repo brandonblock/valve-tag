@@ -10,9 +10,7 @@ own name is `lanetag_klipper` too: the `[lanetag_klipper]` section, Klipper
 object and plugin name (up to v0.11 all `ff_nfc`). Updated printers move
 over by themselves; see
 [Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120). The `NFC_*`
-commands are unchanged. Part of the LaneTag family: this plugin runs on
-the printer with a USB reader; [LaneTag Station Wi-Fi](https://github.com/DIEHARDave/LaneTag)
-is the ESP32 Wi-Fi reader, which also works with it but isn't needed.
+commands are unchanged.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
@@ -22,8 +20,7 @@ of the QIDI Box model, via the `qidi` platform. This fork is built and
 tested for the Max 4.
 
 Tell the printer which spool you are loading by holding a tagged spool to
-a USB reader plugged into the printer, or to a
-[network reader](#network-readers).
+a USB reader plugged into the printer.
 
 The spool's material and color go to the loaded slot, and with
 Spoolman set up the slot also gets the Spoolman spool. On a printer with
@@ -56,9 +53,8 @@ NFC tag  ──► decode (Bambu, Creality, OpenSpool, OpenPrintTag, ...) ─┐
 | Other PC/SC readers: ACR1252U, ACR1255U, Identiv, ... | USB (CCID) | depends on the reader | Same driver: any reader with the PC/SC Part 3 storage-card commands. |
 | **PN532** | USB-serial adapter (CH340, CP210x, PL2303, FTDI) | ISO 14443A | Tested with an all-in-one USB-C "PN532 V2.0" board (CH340E, HSU wired in). On other boards, set **HSU/UART** mode (both switches off on the common red and blue boards). Cannot read ISO 15693 (OpenPrintTag). |
 | **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which LaneTag for Klipper sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
-| **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; LaneTag for Klipper does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U or LaneTag Station Wi-Fi for now. |
+| **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; LaneTag for Klipper does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U for now. |
 | **RC522** (MFRC522) | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A | SPI only, so it needs the bridge. Power it from 3.3 V. Cannot read ISO 15693 (OpenPrintTag). |
-| **[LaneTag Station Wi-Fi](https://github.com/DIEHARDave/LaneTag)** | Wi-Fi: an ESP32 with a PN532 (I2C or HSU), an RC522 (SPI) or a PN5180 (SPI) | ISO 14443A; also ISO 15693 with a PN5180 | A reader anywhere on the network, for one or several printers. No LaneTag Bridge needed: the ESP32 drives the RC522 and PN5180 itself. See [Network readers](#network-readers). |
 
 `reader: auto` (the default) uses the first CCID reader it finds, then probes
 USB-serial adapters for a PN532 (a LaneTag Bridge answers as one,
@@ -78,7 +74,7 @@ native modules.
 
 | Format | Tag | Readers | Notes |
 |--------|-----|---------|-------|
-| [OpenPrintTag](https://specs.openprinttag.org) (Prusa) | ICODE SLIX2 (ISO 15693) | ACR1552U, PN5180 (USB or LaneTag Station Wi-Fi) | CBOR. Remaining weight from the aux region. |
+| [OpenPrintTag](https://specs.openprinttag.org) (Prusa) | ICODE SLIX2 (ISO 15693) | ACR1552U, PN5180 (USB) | CBOR. Remaining weight from the aux region. |
 | [OpenSpool](https://openspool.io) | NTAG21x | all | JSON NDEF record. |
 | [OpenTag3D](https://opentag3d.info) | NTAG21x / ISO 15693 | all | Spec 2.x, and the older 0.012 layout. |
 | [TigerTag](https://tigertag.io) | NTAG21x | all | Offline ID database. |
@@ -174,11 +170,9 @@ its config changed):
 
 A `[ff_nfc]` section the move missed still works: its
 settings apply to `[lanetag_klipper]`, and the plugin's log says so.
-`NFC_STATUS` says when the move couldn't finish. Network readers: the
-endpoints answer under `/printer/ff_nfc/...` as well, and LaneTag Station
-Wi-Fi and LaneTag OrcaSync find either name from their releases after this
-one. The tag keys in `lane_data` are `lanetag_uid` and `lanetag_name`
-(`ff_nfc_uid` and `ff_nfc_name` before are read and replaced).
+`NFC_STATUS` says when the move couldn't finish. The tag keys in `lane_data`
+are `lanetag_uid` and `lanetag_name` (`ff_nfc_uid` and `ff_nfc_name` before
+are read and replaced).
 
 ## Configuration
 
@@ -309,26 +303,6 @@ whether the reader answers and offer the lanes for a scanned tag:
   label) and Spoolman spool (`null` without one), or `null`.
 * `assign` with `LANE=` settles it, `cancel` dismisses it.
 
-## Network readers
-
-[LaneTag Station Wi-Fi](https://github.com/DIEHARDave/LaneTag) is an ESP32
-with a PN532 (I2C or HSU), an RC522 or a PN5180 (both SPI) that reads tags
-over Wi-Fi, so one reader can serve several
-printers and does not need a USB port on the printer. It sends the **whole
-tag read** (UID, memory dump, which MIFARE keys opened which sector) to
-LaneTag for Klipper, which treats it exactly like a tag on a USB reader: every format
-is decoded here, the spool is looked up in Spoolman, the slot prompt appears
-on the printer's screen, inserting filament picks the slot, and lane data is
-filled in. The ESP32's web page can also pick the slot, or a reader can be
-fixed to one slot (one reader per slot or toolhead): its scans then go
-straight into that slot, without the prompt.
-
-Readers talk to LaneTag for Klipper **through Moonraker** (port 7125): LaneTag for Klipper
-registers Klipper endpoints (`lanetag_klipper/scan`, ...) that Moonraker publishes
-on its HTTP API. There is no extra port or server on the printer, and
-Moonraker's authorization applies (a reader outside `trusted_clients` needs
-an API key). The protocol is in [docs/remote-api.md](docs/remote-api.md).
-
 <a id="usb-bridge-for-pn532-rc522-and-pn5180"></a>
 
 ## LaneTag Bridge for PN532, RC522 and PN5180
@@ -377,17 +351,12 @@ firmware. LaneTag Bridge covers the same chips.)
 | `NFC_RESCAN` | Read the tag on the reader again. |
 | `NFC_TEST_SCAN TEXT=PLA:FF0000` / `SPOOL=<id>` / `UID=<hex>` | Simulate a scan, to try the prompt and Spoolman flow without a reader. |
 | `NFC_ENABLE` / `NFC_DISABLE` | Resume or ignore scans. |
-| `NFC_SCREEN CLIENT=<name> LEASE=<s>` | For a printer screen that draws its own slot picker, such as [LaneTag for HelixScreen](https://github.com/DIEHARDave/lanetag-helixscreen). While the lease lasts, no slot prompt goes to Mainsail or Fluidd. The screen renews it; when it runs out, the prompt goes to the web UI again, also for a tag already waiting. `LEASE=0` ends it. Screens renew through the `lanetag_klipper/screen` endpoint instead ([docs/remote-api.md](docs/remote-api.md)), so the renewals stay out of the console. |
-| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. The same images LaneTag Station Wi-Fi writes. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. |
+| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
 
-`printer.lanetag_klipper` reports `state`, `reader`, `error`, `pending`,
-`remote` (the outcome of the last network reader scan) and
-the `last` scan (UID, format, material, color, spool ID) for macros and
-other clients. `screen` names the screen holding
-the slot prompt (empty when none does), and while a tag waits, `choices`
-holds what the prompt offers: `hint`, `create_spool`, and `slots` (each with
-`slot`, `label`, `material`, `color`, `loaded`).
+`printer.lanetag_klipper` reports `state`, `reader`, `error`, `pending`
+and the `last` scan (UID, format, material, color, spool ID) for macros and
+other clients.
 `write` follows the last `NFC_WRITE`: `state` (`waiting`, `done`,
 `failed`), `title`, `format`, `spool`, `timeout`, `message`, and once done,
 `written` (`OpenSpool` or `OpenPrintTag`).
