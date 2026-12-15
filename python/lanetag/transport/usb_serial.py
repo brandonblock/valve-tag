@@ -1,6 +1,6 @@
 """Serial ports in user space over usbfs, for kernels without USB serial
-drivers: Kiln OS on the AD5X's stock 5.10 kernel has no ch341, cp210x or
-cdc_acm, so a PN532 board or a bridge never gets a /dev/ttyUSB*.
+drivers (no ch341, cp210x or cdc_acm), so a PN532 board or a bridge never
+gets a /dev/ttyUSB*.
 
 Covers the chips NFC boards use: WCH CH340/CH341, Silicon Labs CP210x and
 CDC-ACM (ESP32-C3/S3 native USB, RP2040, CH9102). Ports are named after

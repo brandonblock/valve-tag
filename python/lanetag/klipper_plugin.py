@@ -452,8 +452,7 @@ class LaneTagKlipper:
         result.update(ok=True, written=plan.written, note=plan.note, bytes=size)
         return result
 
-    # Slot readers ---------------------------------------------------------
-    # Removed with the Snapmaker U1 platform: only it read slots on request.
+    # Spoolman availability --------------------------------------------------
 
     def _spoolman_available(self):
         methods = getattr(self.webhooks, "_remote_methods", None) or {}
@@ -598,7 +597,7 @@ class LaneTagKlipper:
     # Slots ----------------------------------------------------------------
 
     def _slots(self):
-        """{"toolchanger", "current", "presence",
+        """{"current", "presence",
         "slots": {n: {"material", "color", "loaded"}}, ...} from the platform."""
         return self.platform.slots()
 

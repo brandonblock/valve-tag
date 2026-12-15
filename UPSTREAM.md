@@ -33,12 +33,12 @@ leaves the exempt set only when we deliberately bring it fully clean under
 format + lint + types (the ratchet: refactor it and own it whole).
 
 Between those states sits a third: a small deliberate divergence in an
-exempt file (this happened at the strip: `klipper_plugin.py`'s default
-platform name). The file stays exempt from the style gate, the divergence
-is recorded in the ledger below, and cherry-pick classification does not
-trust the list: `tools/upstream-pick` compares git blobs against upstream
-to decide whether a pick applies verbatim, so drift is detected
-mechanically rather than assumed away.
+exempt file (the default platform name in `klipper_plugin.py`, recorded
+below). The file carrying it stays exempt from the style gate, the
+divergence is recorded in the ledger, and cherry-pick classification does
+not trust the list: `tools/upstream-pick` (delivered in a later PR)
+compares git blobs against upstream to decide whether a pick applies
+verbatim, so drift is detected mechanically rather than assumed away.
 
 Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
 
@@ -52,11 +52,13 @@ Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
 - 2026-12-14 (vendor strip): registry rewrote to klipper+qidi only
   (`platforms/__init__.py`), package docstring to the qidi scope
   (`python/lanetag/__init__.py`), the default platform name changed from
-  the now-deleted "zmod" to "klipper" (`klipper_plugin.py`, two lines; the
-  file stays style-exempt and diverged), README trimmed of the five vendor
-  install sections, and the seven trim test files re-homed off the deleted
-  platforms (plugin/lane_tags/remote/pa_setup/pressure_advance/rename
-  suites trimmed or retargeted to the klipper platform).
+  the now-deleted "zmod" to "klipper" (`klipper_plugin.py`, two lines —
+  the file was unfrozen in the same series and is gate-clean since; the
+  two-line divergence stands, this ledger records it), README trimmed of
+  the five vendor install sections, and the seven trim test files
+  re-homed off the deleted platforms
+  (plugin/lane_tags/remote/pa_setup/pressure_advance/rename suites
+  trimmed or retargeted to the klipper platform).
 - 2026-12-15 (QR/camera drop): `tag.py` lost `TECH_CAMERA` and `KIND_QR`
   (constants only the deleted camera/qr modules and their plugin wiring
   referenced) and the QR line in the Tag docstring; `ndef.py` lost
@@ -79,3 +81,15 @@ Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
   kept, keysets re-keyed to custom). No consumer of the vendor key
   options remains: `_vendor_settings` became `_key_settings`
   (gate-clean file, no ledger needed for it).
+- 2026-12-15 (leftover cleanup): prose and orphan sweeps in exempt files,
+  each a divergence this entry records. `tag.py` lost the orphaned
+  `KIND_UNKNOWN` constant and its "Bambu" comment examples (the sector
+  key-set name example is now "custom"); `ndef.py` lost the orphaned
+  `TNF_EXTERNAL`; `readers/base.py` reworded the two comments that
+  justified read floors and the sector-1 reorder by the removed vendor
+  formats; `tag_writer.py`'s refusal message now lists Spoolman (matching
+  `OVERWRITABLE`) and its docstring names `plan()` (no `image()` exists);
+  `tests/test_tag_writer.py`'s refusal fixture uses the kept "TigerTag"
+  format name instead of a removed vendor name. The gate-clean files
+  touched in the same pass (transport docstrings, `_active_spool` dead
+  stores, dead slots keys) need no ledger entry.

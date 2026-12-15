@@ -120,7 +120,6 @@ class QidiPlatform(KlipperPlatform):
             # the previously active spool in place; null it so nothing books
             # usage against it.
             self.core._set_active_spool(None)
-            self._active_spool = None
             respond(f"NFC: {label} de-registered; slot {int(SLOT)} has no spool")
             return
         KlipperPlatform.clear_assignment(self, label, respond, run_gcode)
@@ -158,7 +157,6 @@ class QidiPlatform(KlipperPlatform):
                 run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL={int(spool['id'])}")
             else:
                 core._set_active_spool(spool["id"])
-                self._active_spool = spool["id"]
             if (
                 core.bind_card_uid
                 and scan.uid
@@ -175,7 +173,6 @@ class QidiPlatform(KlipperPlatform):
             )
         elif self.clear_active_spool:
             core._set_active_spool(None)
-            self._active_spool = None
             text = (
                 " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
             )

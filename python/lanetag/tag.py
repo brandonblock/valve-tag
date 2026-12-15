@@ -9,7 +9,6 @@ KIND_TYPE2 = "type2"                    # MIFARE Ultralight / NTAG21x
 KIND_MIFARE_CLASSIC = "mifare_classic"  # MIFARE Classic 1K / 4K / Mini
 KIND_TYPE4 = "type4"                    # ISO-DEP (DESFire, ...) with NDEF
 KIND_TYPE5 = "type5"                    # ISO 15693 / NFC-V (ICODE SLIX2, ...)
-KIND_UNKNOWN = "unknown"
 
 MIFARE_BLOCK = 16
 
@@ -55,7 +54,7 @@ class Tag(object):
         # (Type 4) instead of a memory image.
         self.ndef = None
         # MIFARE Classic: sector numbers that were read, and per sector the
-        # name of the key set that opened it ("Bambu", "default", ...).
+        # name of the key set that opened it ("custom", "default", ...).
         self.sectors_read = set()
         self.sector_keys = {}
         # True when the tag left the reader before it was fully read.
@@ -90,7 +89,7 @@ class Filament(object):
     )
 
     def __init__(self, fmt, **fields):
-        self.fmt = fmt                # decoder that produced it ("Bambu", ...)
+        self.fmt = fmt                # decoder that produced it ("OpenSpool", ...)
         self.material = None          # base material: "PLA", "PETG-CF", ...
         self.modifiers = []           # "Silk", "Matte", "HF", ...
         self.brand = None

@@ -193,8 +193,8 @@ def read_type2(session, reader_name=""):
             page += 4
             # Stop once a complete NDEF message is in; NTAG216 tags are
             # mostly empty and slow readers take seconds for the rest. The
-            # first 176 bytes (an NTAG213) are always read for the vendor
-            # formats that keep fixed-offset data there.
+            # first 176 bytes (an NTAG213) are always read, which covers
+            # the fixed-offset layout TigerTag keeps in its user area.
             end = _ndef_end(memory)
             if end is not None and len(memory) >= max(end, 176):
                 break
@@ -236,8 +236,8 @@ def read_mifare_classic(session, keysets, reader_name=""):
                    [(True, key) for key in DEFAULT_MIFARE_KEYS[:1]]
 
     # Every failed authentication halts the card and costs a reselect, so
-    # find which family's keys fit on sector 1 (where every supported vendor
-    # format keeps data) and try that family first everywhere.
+    # find which key set opens sector 1 (where MIFARE NDEF layouts keep
+    # their data) and try that key set first everywhere.
     ordered = list(keysets)
     for keyset in keysets:
         hit = _auth_sector(session, 1, keyset.keys_for(1))

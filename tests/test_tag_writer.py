@@ -147,7 +147,7 @@ class RefusalTest(unittest.TestCase):
             tag_writer.plan(blank_ntag(), self.spool(), tag_writer.FORMAT_OPENPRINTTAG)
 
     def test_vendor_data(self):
-        self.assertIsNotNone(tag_writer.refusal(blank_ntag(), "Bambu"))
+        self.assertIsNotNone(tag_writer.refusal(blank_ntag(), "TigerTag"))
         self.assertIsNotNone(tag_writer.refusal(
             Tag(b"\x01\x02\x03\x04", "iso14443a", "mifare_classic"), None))
         self.assertIsNone(tag_writer.refusal(blank_ntag(), "OpenSpool"))

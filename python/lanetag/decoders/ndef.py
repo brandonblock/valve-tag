@@ -9,7 +9,6 @@ from ..tag import (
 TNF_WELL_KNOWN = 0x01
 TNF_MIME = 0x02
 TNF_ABSOLUTE_URI = 0x03
-TNF_EXTERNAL = 0x04
 
 URI_PREFIXES = [
     "", "http://www.", "https://www.", "http://", "https://", "tel:",

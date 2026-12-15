@@ -73,7 +73,7 @@ native modules.
 
 | Format | Tag | Readers | Notes |
 |--------|-----|---------|-------|
-| [OpenPrintTag](https://specs.openprinttag.org) (Prusa) | ICODE SLIX2 (ISO 15693) | ACR1552U, PN5180 (USB) | CBOR. Remaining weight from the aux region. |
+| [OpenPrintTag](https://specs.openprinttag.org) (Prusa) | ICODE SLIX2 (ISO 15693) | ACR1552U for now | CBOR. Remaining weight from the aux region. |
 | [OpenSpool](https://openspool.io) | NTAG21x | all | JSON NDEF record. |
 | [OpenTag3D](https://opentag3d.info) | NTAG21x / ISO 15693 | all | Spec 2.x, and the older 0.012 layout. |
 | [TigerTag](https://tigertag.io) | NTAG21x | all | Offline ID database. |
@@ -274,7 +274,7 @@ of the [lane-status-spec](https://github.com/prestonbrown/lane-status-spec)
 whether the reader answers and offer the lanes for a scanned tag:
 
 ```json
-{"spec_version": "0.1", "version": "0.5.0",
+{"spec_version": "0.1", "version": "<plugin version>",
  "tags": {"readers": {"lanetag_klipper": {"type": "pn532", "alive": true, "lanes": [],
                                  "port": "/dev/ttyUSB0"}},
           "lanes": {},
@@ -330,9 +330,10 @@ firmware. LaneTag Bridge covers the same chips.)
 
 | Command | |
 |---------|--|
-| `NFC_STATUS` | Reader state, the last tag, enabled formats and keys. |
+| `NFC_STATUS` | Reader state, the last tag and enabled formats. |
 | `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, an AFC lane), as `lane_tags lanetag_klipper` asks. |
 | `NFC_CANCEL` | Close the prompt. |
+| `NFC_CLEAR` | De-register the loaded spool: clears the slot binding and the active spool (the preset stays). |
 | `NFC_PROMPT` | Show the prompt for the last tag again. |
 | `NFC_CREATE_SPOOL` | Add the scanned filament to Spoolman. |
 | `NFC_DUMP [RAW=1]` | Everything read from the last tag; `RAW=1` adds a memory dump. |
@@ -349,7 +350,7 @@ other clients.
 `failed`), `title`, `format`, `spool`, `timeout`, `message`, and once done,
 `written` (`OpenSpool` or `OpenPrintTag`).
 
-OpenPrintTag needs an ISO 15693 reader (PN5180, ACR1552U). The PN532 and
+OpenPrintTag needs an ISO 15693 reader (ACR1552U for now). The PN532 and
 ACR122U only see NTAGs, so they write OpenSpool.
 
 ## Testing a reader without Klipper

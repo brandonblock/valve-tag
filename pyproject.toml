@@ -41,7 +41,6 @@ extend-exclude = [
     "tests/helpers.py",
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",
-    "tests/test_pa_setup.py",
     "tests/test_tag_writer.py",
     "tests/vectors",
 ]
@@ -75,7 +74,6 @@ exclude = [
     "tests/helpers.py",
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",
-    "tests/test_pa_setup.py",
     "tests/test_tag_writer.py",
     "tests/vectors",
 ]

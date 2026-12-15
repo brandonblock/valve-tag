@@ -2,7 +2,7 @@
 (ISO 15693), the same images LaneTag's Station Wi-Fi writes (tag_image.cpp
 on its feat/tag-write branch), so a tag written by either reads the same.
 
-SpoolData describes the spool; image() turns it into the bytes for one tag
+SpoolData describes the spool; plan() turns it into the bytes for one tag
 and write_tag() puts them on the card a reader has selected."""
 
 import json
@@ -336,8 +336,8 @@ def refusal(tag, decoded_format):
     if tag.kind not in (KIND_TYPE2, KIND_TYPE5):
         return "This kind of tag cannot be written"
     if decoded_format and decoded_format not in OVERWRITABLE:
-        return ("This tag holds %s data; only blank, OpenSpool and OpenPrintTag tags are"
-                " overwritten" % decoded_format)
+        return ("This tag holds %s data; only blank, OpenSpool, OpenPrintTag and Spoolman"
+                " tags are overwritten" % decoded_format)
     return None
 
 

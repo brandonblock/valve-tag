@@ -161,10 +161,7 @@ class KlipperPlatform:
         except Exception:
             current = None
         info = {
-            "toolchanger": False,
             "current": 0,
-            "valid_types": [],
-            "palette": [],
             "presence": True,
             "slots": {},
         }
@@ -256,10 +253,7 @@ class KlipperPlatform:
         if lanes:
             return self._afc_slots(lanes)
         return {
-            "toolchanger": False,
             "current": 1,
-            "valid_types": [],
-            "palette": [],
             "presence": False,
             "slots": {
                 1: {
@@ -292,7 +286,6 @@ class KlipperPlatform:
         core._write_lane_data(1, core._lane_info(scan, material or None, color or None))
         if spool is not None:
             core._set_active_spool(spool["id"])
-            self._active_spool = spool["id"]
             if (
                 core.bind_card_uid
                 and scan.uid
@@ -308,7 +301,6 @@ class KlipperPlatform:
         text = " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
         if self.clear_active_spool:
             core._set_active_spool(None)
-            self._active_spool = None
             respond(f"NFC: {label} now has {text}; not in Spoolman, so no spool is active")
         else:
             respond(f"NFC: {label} now has {text} (not in Spoolman)")
@@ -359,7 +351,6 @@ class KlipperPlatform:
         preset or slot state stays; only the Spoolman side clears."""
         self.current = {"material": "", "color": ""}
         self.core._set_active_spool(None)
-        self._active_spool = None
         respond(f"NFC: {label} de-registered; no spool is active")
 
     def status_lines(self):
