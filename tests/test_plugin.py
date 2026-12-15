@@ -387,7 +387,7 @@ class PluginTest(unittest.TestCase):
         from lanetag.tag import Filament
 
         self.assertEqual(
-            tag_format("mifare_classic", Filament("Snapmaker", material="PLA")), "snapmaker"
+            tag_format("mifare_classic", Filament("TigerTag", material="PLA")), "tigertag"
         )
         self.assertEqual(tag_format("type2", Filament("Text", material="PLA")), "ntag")
         self.assertEqual(tag_format("type5", None), "iso15693")
@@ -406,9 +406,9 @@ class PluginTest(unittest.TestCase):
         }
         self.assertEqual(spool_title(spool), "Snapmaker PLA SnapSpeed")
 
-    def test_bad_vendor_key(self):
+    def test_bad_mifare_keys(self):
         with self.assertRaises(ConfigError):
-            make_plugin({"bambu_key": "00" * 16})
+            make_plugin({"mifare_keys": "zz"})
 
     def test_no_filament_data(self):
         plugin, gcode, _ = make_plugin()

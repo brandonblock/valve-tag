@@ -203,39 +203,22 @@ class FakeAcr122uMifare:
 
 
 class Acr122uMifareTest(unittest.TestCase):
-    def test_snapmaker_tag_through_pn532(self):
+    def test_custom_key_tag_through_pn532(self):
         from lanetag import decoders
-        from lanetag.decoders import vendors
 
         uid = bytes.fromhex("012772F0")
-        keyset = vendors.snapmaker_keysets(uid, {})[0]
+        key = bytes.fromhex("001122334455")
+        keysets = decoders.mifare_keysets(uid, {"extra_mifare_keys": [key]})
         memory = bytearray(1024)
-        memory[16:25] = b"Snapmaker"
-        memory[66] = 1  # PLA
-        memory[68] = 4  # Silk
-        memory[72] = 1  # one color
-        memory[80:83] = b"\x12\x34\x56"
-        memory[128:130] = (175).to_bytes(2, "little")
-        memory[130:132] = (500).to_bytes(2, "little")
-        memory[160:168] = b"20260312"
-        slot = FakeAcr122uMifare(uid, bytes(memory), {s: keyset.keys_a[s] for s in range(16)})
+        slot = FakeAcr122uMifare(uid, bytes(memory), {s: key for s in range(16)})
         atr = bytes.fromhex("3B8F8001804F0CA000000306030001000000006A")
         session = ccid.CcidSession(slot, atr)
-        tag = base.read_mifare_classic(session, decoders.mifare_keysets(uid, {}))
+        tag = base.read_mifare_classic(session, keysets)
         self.assertEqual(tag.sectors_read, set(range(16)))
+        self.assertEqual(tag.sector_keys, {s: "custom" for s in range(16)})
+        # The dump carries no known format: only the UID survives.
         filament, _ = decoders.decode(tag)
-        self.assertEqual(
-            (
-                filament.fmt,
-                filament.material,
-                filament.modifiers,
-                filament.color,
-                filament.weight,
-                filament.diameter,
-            ),
-            ("Snapmaker", "PLA", ["Silk"], "123456", 500, 1.75),
-        )
-        self.assertEqual(filament.manufactured, "2026-03-12")
+        self.assertIsNone(filament)
 
 
 class FakeAcr122uReaderSlot(FakeAcr122uMifare):
@@ -282,13 +265,11 @@ class FakeAcr122uReaderSlot(FakeAcr122uMifare):
 class Acr122uBeepTest(unittest.TestCase):
     def reader(self, leave_after=None):
         from lanetag import decoders
+        from lanetag.readers.base import DEFAULT_MIFARE_KEYS
 
         uid = bytes.fromhex("40F7EA3E")
-        keyset = decoders.mifare_keysets(uid, {})
-        snapmaker = [k for k in keyset if k.name == "Snapmaker"][0]
-        slot = FakeAcr122uReaderSlot(
-            uid, bytes(1024), {s: snapmaker.keys_a[s] for s in range(16)}, leave_after
-        )
+        key = DEFAULT_MIFARE_KEYS[0]
+        slot = FakeAcr122uReaderSlot(uid, bytes(1024), {s: key for s in range(16)}, leave_after)
         device = type(
             "Device", (), {"vid": 0x072F, "pid": 0x2200, "describe": lambda self: "ACR122U"}
         )()

@@ -8,26 +8,10 @@ from helpers import (long_mime_record, mime_record, text_record, tlv, type2_tag,
                      uri_record)
 
 from lanetag import decoders
-from lanetag.decoders import cbor, crypto, ndef, vendors
+from lanetag.decoders import cbor, ndef
 from lanetag.tag import Tag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-
-class CryptoTest(unittest.TestCase):
-    def test_aes_fips197(self):
-        key = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
-        plain = bytes.fromhex("00112233445566778899aabbccddeeff")
-        cipher = crypto.aes128_encrypt_block(key, plain)
-        self.assertEqual(cipher.hex(), "69c4e0d86a7b0430d8cdb78070b4c55a")
-        self.assertEqual(crypto.aes128_decrypt_block(key, cipher), plain)
-        self.assertEqual(crypto.aes128_ecb(key, crypto.aes128_ecb(key, plain * 3), True), plain * 3)
-
-    def test_hkdf_rfc5869(self):
-        okm = crypto.hkdf_sha256(b"\x0b" * 22, bytes.fromhex("000102030405060708090a0b0c"),
-                                 bytes.fromhex("f0f1f2f3f4f5f6f7f8f9"), 42)
-        self.assertEqual(okm.hex(), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db0"
-                                    "2d56ecc4c5bf34007208d5b887185865")
 
 
 class CborTest(unittest.TestCase):
@@ -170,7 +154,7 @@ class OpenFormatTest(unittest.TestCase):
         self.assertIsNone(filament)
 
 
-class VendorTest(unittest.TestCase):
+class TigerTagTest(unittest.TestCase):
     def test_tigertag(self):
         user = bytearray(96)
         struct.pack_into(">I", user, 0, 0xBC0FCB97)
@@ -187,104 +171,13 @@ class VendorTest(unittest.TestCase):
                           filament.diameter, filament.nozzle_min),
                          ("TigerTag", "EVA", "102030", 1000, 1.75, 200))
 
-    def test_anycubic(self):
-        mem = bytearray(0x90)
-        mem[0x10:0x14] = b"\x7b\x00\x65\x00"
-        mem[0x14:0x1E] = b"HPL19-102\x00"
-        mem[0x28:0x2A] = b"AC"
-        mem[0x3C:0x44] = b"PLA High"
-        mem[0x50:0x54] = bytes([0xFF, 0x33, 0x22, 0x11])   # A B G R
-        struct.pack_into("<HH", mem, 0x60, 190, 230)
-        struct.pack_into("<HHHH", mem, 0x74, 50, 60, 175, 330)
-        tag = type2_tag(user=bytes(mem[16:]))
-        filament, _ = decoders.decode(tag)
-        self.assertEqual((filament.fmt, filament.material, filament.color, filament.weight,
-                          filament.bed_temp), ("Anycubic", "PLA", "112233", 1000, 60))
-
-    def _mfc(self, sector1, keys_name):
-        memory = bytearray(1024)
-        memory[64:64 + len(sector1)] = sector1
-        tag = Tag(b"\xde\xad\xbe\xef", "iso14443a", "mifare_classic", bytes(memory), sak=0x08)
-        tag.sectors_read = set(range(16))
-        tag.sector_keys = {s: keys_name for s in range(16)}
-        return tag
-
-    def test_qidi(self):
-        filament, _ = decoders.decode(self._mfc(bytes([0x04, 0x12, 0x01]), "default"))
-        self.assertEqual((filament.fmt, filament.material, filament.modifiers, filament.color),
-                         ("Qidi", "PLA", ["Silk"], "FF362D"))
-
-    def test_creality_plaintext(self):
-        # batch, YY, M (hex), DD, supplier, material code, '0' + RRGGBB,
-        # length in m, serial, reserve
-        text = b"AB1" + b"24" + b"8" + b"15" + b"0276" + b"01001" + b"0FF8800" + b"0330" \
-            + b"000001" + b"0" * 14
-        self.assertEqual(len(text), 48)
-        filament, _ = decoders.decode(self._mfc(text, "Creality"))
-        self.assertEqual((filament.fmt, filament.material, filament.modifiers, filament.color,
-                          filament.weight, filament.manufactured),
-                         ("Creality", "PLA", ["Hyper"], "FF8800", 1000, "2024-08-15"))
-
-    def test_creality_encrypted_with_built_in_key(self):
-        text = b"AB1" + b"24" + b"8" + b"15" + b"0276" + b"06002" + b"0123456" + b"0165" \
-            + b"000002" + b"0" * 14
-        cipher = crypto.aes128_ecb(vendors.CREALITY_DEFAULT_AES_KEY, text)
-        filament, _ = decoders.decode(self._mfc(cipher, "Creality"))
-        self.assertEqual((filament.material, filament.color, filament.weight),
-                         ("PETG", "123456", 500))
-
-    def test_built_in_keys_match_published_hashes(self):
-        for key, digest in ((vendors.BAMBU_DEFAULT_KEY, vendors.BAMBU_KEY_SHA256),
-                            (vendors.CREALITY_DEFAULT_KEY, vendors.CREALITY_KEY_SHA256),
-                            (vendors.CREALITY_DEFAULT_AES_KEY, vendors.CREALITY_AES_KEY_SHA256),
-                            (vendors.SNAPMAKER_DEFAULT_KEY, vendors.SNAPMAKER_KEY_SHA256)):
-            self.assertTrue(crypto.key_matches(key, digest), key)
-
-    def test_bambu(self):
-        memory = bytearray(1024)
-        memory[24:29] = b"GFA00"
-        memory[32:35] = b"PLA"
-        memory[64:74] = b"PLA Basic\x00"
-        memory[80:84] = b"\xaa\xbb\xcc\xff"
-        struct.pack_into("<H", memory, 84, 1000)
-        struct.pack_into("<f", memory, 88, 1.75)
-        struct.pack_into("<HHHHHH", memory, 96, 55, 8, 1, 60, 230, 190)
-        memory[192:208] = b"2024_08_15_10_30"
-        tag = Tag(b"\x01\x02\x03\x04", "iso14443a", "mifare_classic", bytes(memory), sak=0x08)
-        tag.sectors_read = set(range(16))
-        tag.sector_keys = {s: "Bambu" for s in range(16)}
-        filament, _ = decoders.decode(tag)
-        self.assertEqual((filament.fmt, filament.material, filament.modifiers, filament.color,
-                          filament.weight, filament.nozzle_min, filament.nozzle_max,
-                          filament.external_id, filament.manufactured),
-                         ("Bambu", "PLA", ["Basic"], "AABBCC", 1000, 190, 230, "GFA00", "2024-08-15"))
-
-    def test_vendor_formats_require_their_keys(self):
-        # A Bambu-looking dump that opened with the factory key is not Bambu.
-        tag = self._mfc(b"\x00" * 48, "default")
-        self.assertIsNone(vendors.decode_bambu(tag, [], {}))
-
-    def test_snapmaker_default_key_matches_published_hash(self):
-        self.assertTrue(crypto.key_matches(vendors.SNAPMAKER_DEFAULT_KEY,
-                                           vendors.SNAPMAKER_KEY_SHA256))
-        keyset = [k for k in decoders.mifare_keysets(b"\xaa\xbb\xcc\xdd", {})
-                  if k.name == "Snapmaker"][0]
-        # Key A comes from the 25-byte salt A, key B from the full salt B.
-        self.assertEqual(keyset.keys_a[0], crypto.hkdf_sha256(
-            b"\xaa\xbb\xcc\xdd", b"Snapmaker_qwertyuiop[,.;]", b"key_a_0", 6))
-        self.assertEqual(keyset.keys_b[15], crypto.hkdf_sha256(
-            b"\xaa\xbb\xcc\xdd", b"Snapmaker_qwertyuiop[,.;]_1q2w3e", b"key_b_15", 6))
-
     def test_keysets(self):
-        # The published vendor keys are built in.
-        self.assertEqual([k.name for k in decoders.mifare_keysets(b"\x01\x02\x03\x04", {})],
-                         ["Bambu", "Snapmaker", "Creality"])
+        self.assertEqual(decoders.mifare_keysets(b"\x01\x02\x03\x04", {}), [])
         keysets = decoders.mifare_keysets(b"\x01\x02\x03\x04", {
-            "bambu_key": b"\x11" * 16, "creality_key": b"\x22" * 16,
-            "snapmaker_key": b"\x33" * 32, "extra_mifare_keys": [b"\x44" * 6]})
-        self.assertEqual([k.name for k in keysets], ["Bambu", "Snapmaker", "Creality", "custom"])
-        self.assertEqual(len(keysets[0].keys_a), 16)
-        self.assertEqual(len(keysets[0].keys_a[0]), 6)
+            "extra_mifare_keys": [b"\x44" * 6, b"\x55" * 6]})
+        self.assertEqual([k.name for k in keysets], ["custom", "custom2"])
+        self.assertEqual(keysets[0].keys_a[0], b"\x44" * 6)
+        self.assertEqual(keysets[1].keys_b[15], b"\x55" * 6)
 
 
 if __name__ == "__main__":

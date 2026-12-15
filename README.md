@@ -28,7 +28,7 @@ several slots or lanes, a prompt asks where the spool goes; with one
 toolhead, a scan assigns directly.
 
 ```
-NFC tag  ──► decode (Bambu, Creality, OpenSpool, OpenPrintTag, ...) ─┐
+NFC tag  ──► decode (OpenSpool, OpenPrintTag, TigerTag, ...) ─┐
                                                                      ▼
          look up in Spoolman (spool ID from the tag or the tag's UID)
          ──► one slot: assigned directly; several: prompt or insert filament
@@ -37,8 +37,7 @@ NFC tag  ──► decode (Bambu, Creality, OpenSpool, OpenPrintTag, ...) ─┐
 ```
 
 > **Status:** tested end to end on a **Qidi Max 4 running Valve Oil** with
-> the **ACR1552U** reader: MIFARE Classic tags (Bambu, Snapmaker and Qidi
-> formats) read, decoded and bound to Spoolman spools, slot 16 written,
+> the **ACR1552U** reader: tag reads, Spoolman binding, slot 16 written,
 > NFC_CLEAR, unload auto-clear, mid-print rebind and live deduction all
 > hardware-verified, with the decoders, the qidi platform, the installer
 > family and the USB plumbing under unit tests. Reports are very welcome
@@ -78,26 +77,15 @@ native modules.
 | [OpenSpool](https://openspool.io) | NTAG21x | all | JSON NDEF record. |
 | [OpenTag3D](https://opentag3d.info) | NTAG21x / ISO 15693 | all | Spec 2.x, and the older 0.012 layout. |
 | [TigerTag](https://tigertag.io) | NTAG21x | all | Offline ID database. |
-| Bambu Lab | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box. |
-| Creality (CFS) | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box, encrypted tags included. |
-| Snapmaker (U1) | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box: the key derivation is [published](https://github.com/DnG-Crafts/U1-RFID/blob/main/docs/U1%20Tag%20Protocol.md). The tag's RSA signature is not checked, so re-written tags read too. |
-| Anycubic (ACE) | NTAG21x | all | |
-| Elegoo | NTAG21x | all | |
-| Qidi | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | |
 | [SpoolEase](https://spoolease.io) | NTAG21x | all | URL record. |
 | Spoolman references | any NDEF tag | all | `web+spoolman:s-<id>` / `.../spool/show/<id>` links, and [nfc2klipper](https://github.com/bofh69/nfc2klipper) `SPOOL:<id>` text. |
 | Plain text | any NDEF tag | all | `PLA:FF0000`, `PETG #00FF00`, `PLA Silk;123456;Brand` |
 | NDEF on MIFARE Classic, Type 4 (DESFire) | | ACR1552U, PN532 | All of the NDEF formats above. |
 | Any other tag | | all | Its UID is still matched against Spoolman spools. |
 
-**Vendor keys:** the Bambu, Creality and Snapmaker keys are built in, from
-their public write-ups (the
-[Bambu Research Group RFID guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide),
-the Creality CFS RFID research and the
-[DnG-Crafts U1 Tag Protocol](https://github.com/DnG-Crafts/U1-RFID/blob/main/docs/U1%20Tag%20Protocol.md)),
-so these tags read without any setup. The `bambu_key`, `creality_key`,
-`creality_aes_key` and `snapmaker_key` options can override them; an
-override is checked against the key's known SHA-256 at startup.
+**MIFARE Classic:** generic NDEF tags on it read through the factory and
+MAD/NDEF keys; the factory formats of Bambu, Creality, Snapmaker and Qidi
+are not decoded. `mifare_keys` adds keys of your own.
 
 ## Install
 
@@ -233,8 +221,8 @@ When Moonraker has a `[spoolman]` section:
   `nfc_id` field.
 * Then, with `spoolman_match_filament: True` (the default), a tag with
   filament data matches the spool whose filament has the tag's vendor,
-  material and exact color - if there is only one. This finds a Snapmaker
-  spool by its second tag, or a spool added by hand; the tag's UID is then
+  material and exact color - if there is only one. This finds a spool
+  added by hand, or a second tag of the same spool; the tag's UID is then
   recorded on it (see `bind_card_uid`).
 * An unknown tag that carries filament data can be added with the prompt's
   **Add to Spoolman** button, or automatically with
@@ -274,7 +262,7 @@ material, color, Spoolman `spool_id`, name, vendor and nozzle and bed
 temperatures. A Spoolman spool whose filament has an `orca_filament_id`
 extra field (OrcaSlicer's `OF...` id, as spoolman-lane-sync uses it) also
 gives `filament_id`, so OrcaSlicer picks that exact filament preset instead
-of a generic one. Numbers and Bambu `GF` codes there are skipped. The entry
+of a generic one. Numeric preset codes there are skipped. The entry
 is found by its `lane` field. Entries written by older installs under the
 `ff_nfc` key names are taken over in place.
 
@@ -317,7 +305,7 @@ configure here: `reader: auto` (the default) finds the bridge, as does
 
 - **PN532**: the bridge passes commands through to the chip.
 - **RC522 / PN5180**: the bridge emulates a PN532 for ISO 14443A tags: NTAG,
-  MIFARE Classic (so Bambu, Creality, Snapmaker and Qidi tags read as usual)
+  MIFARE Classic (generic NDEF reads; the factory vendor formats do not)
   and Type 4.
 - **Boards**: ESP32-C3, S2, S3 and C6 show up as a USB CDC-ACM port
   (`/dev/ttyACM0`; on kernels without the driver, over usbfs). Classic ESP32
@@ -351,7 +339,7 @@ firmware. LaneTag Bridge covers the same chips.)
 | `NFC_RESCAN` | Read the tag on the reader again. |
 | `NFC_TEST_SCAN TEXT=PLA:FF0000` / `SPOOL=<id>` / `UID=<hex>` | Simulate a scan, to try the prompt and Spoolman flow without a reader. |
 | `NFC_ENABLE` / `NFC_DISABLE` | Resume or ignore scans. |
-| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; vendor (Bambu, Creality, ...), locked and unformatted tags are refused, and the write waits for another tag. |
+| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; MIFARE Classic and Type 4 tags, locked and unformatted tags are refused, and the write waits for another tag. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
 
 `printer.lanetag_klipper` reports `state`, `reader`, `error`, `pending`
@@ -407,15 +395,7 @@ files stay byte-identical to upstream for cherry-picks.
 ## Credits
 
 * [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0). The
-  Bambu, Creality, Snapmaker, Qidi, Anycubic, Elegoo, TigerTag, OpenSpool,
-  OpenTag3D and SpoolEase decoders are adapted from it, as is the bundled
-  TigerTag ID database. OpenRFID builds on the
-  [Bambu Research Group RFID guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)
-  and [DnG-Crafts ACE-RFID](https://github.com/DnG-Crafts/ACE-RFID).
-* Snapmaker U1 tag research by
-  [DnG-Crafts](https://github.com/DnG-Crafts/U1-RFID),
-  [SnapmakerResearchGroup](https://github.com/SnapmakerResearchGroup/RFID) and the
-  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) key generator.
+  TigerTag decoder and the bundled TigerTag ID database are adapted from it.
 * [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research.
   The test vectors in `tests/vectors/openprinttag` are MIT licensed; see the
   LICENSE file there.

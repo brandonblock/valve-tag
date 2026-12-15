@@ -66,3 +66,16 @@ Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
   style-exempt; these deletions join `tag.py`'s existing describe()
   trim as recorded divergences. No consumer remains: nothing constructs
   a `camera`/`qr` kind tag anymore.
+- 2026-12-15 (open-standards decoders): the vendor MIFARE decoders left —
+  `vendors.py` is now the TigerTag decoder only (byte-identical TigerTag
+  section, new header), `crypto.py` is deleted (left the exemption lists by
+  deletion), and `decoders/__init__.py` lost the vendor registry entries,
+  the keyset providers, and the vendor branch of `mifare_keysets` (custom
+  `mifare_keys` only; the factory/MAD/NDEF default keys in
+  `readers/base.py` still open generic NDEF tags). `tag_writer.refusal`
+  dropped the vendor roll-call, `tools/nfc_scan.py`'s `--key` flag now
+  feeds `extra_mifare_keys` (was the dropped vendor-key options), and
+  `tests/test_decoders.py` lost the crypto/vendor suites (TigerTag suite
+  kept, keysets re-keyed to custom). No consumer of the vendor key
+  options remains: `_vendor_settings` became `_key_settings`
+  (gate-clean file, no ledger needed for it).

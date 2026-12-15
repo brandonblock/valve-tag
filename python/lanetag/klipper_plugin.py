@@ -19,8 +19,6 @@ import threading
 import time
 
 from . import decoders, tag_writer
-from .decoders import vendors
-from .decoders.crypto import key_matches
 from .decoders.ndef import text_message, type2_image
 from .lane_tags import OBJECT_NAME as LANE_TAGS_OBJECT
 from .lane_tags import LaneTags, reader_details
@@ -163,7 +161,7 @@ class LaneTagKlipper:
             else None
         )
         self._yielded_to = None  # the producer last left lane_data to
-        self.settings = self._vendor_settings(config)
+        self.settings = self._key_settings(config)
         self.excluded_ports = []
         for mcu in config.get_prefix_sections("mcu"):
             serial = mcu.get("serial", None)
@@ -233,24 +231,8 @@ class LaneTagKlipper:
 
     # Configuration --------------------------------------------------------
 
-    def _vendor_settings(self, config):
+    def _key_settings(self, config):
         settings = {}
-        for option, name, digest, _length in (
-            ("bambu_key", "bambu_key", vendors.BAMBU_KEY_SHA256, None),
-            ("creality_key", "creality_key", vendors.CREALITY_KEY_SHA256, 16),
-            ("creality_encryption_key", "creality_aes_key", vendors.CREALITY_AES_KEY_SHA256, 16),
-            ("snapmaker_key", "snapmaker_key", vendors.SNAPMAKER_KEY_SHA256, None),
-        ):
-            text = config.get(option, "").strip().replace(" ", "")
-            if not text:
-                continue
-            try:
-                key = bytes.fromhex(text)
-            except ValueError as exc:
-                raise config.error(f"{option} must be hex") from exc
-            if not key_matches(key, digest):
-                raise config.error(f"{option} is not the expected key (SHA-256 mismatch)")
-            settings[name] = key
         keys = []
         for text in config.get("mifare_keys", "").split(","):
             text = text.strip().replace(" ", "")
@@ -991,11 +973,6 @@ class LaneTagKlipper:
             "Formats: "
             + ", ".join(name for name in decoders.FORMAT_NAMES if name not in self.disabled_formats)
         )
-        keys = [
-            f"{k.split('_')[0].title()} ({'config' if k in self.settings else 'built in'})"
-            for k in ("bambu_key", "creality_key", "snapmaker_key")
-        ]
-        lines.append("Vendor keys: " + ", ".join(keys))
         gcmd.respond_info("\n".join(lines))
 
     def cmd_NFC_DUMP(self, gcmd):

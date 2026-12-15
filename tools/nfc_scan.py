@@ -47,8 +47,8 @@ def main():
     parser.add_argument("--raw", action="store_true", help="print the memory dump")
     parser.add_argument("--json", action="store_true", help="print results as JSON")
     parser.add_argument("--list", action="store_true", help="list USB hardware and exit")
-    parser.add_argument("--key", action="append", default=[], metavar="NAME=HEX",
-                        help="vendor key: bambu_key, creality_key, creality_aes_key, snapmaker_key")
+    parser.add_argument("--key", action="append", default=[], metavar="HEX",
+                        help="extra MIFARE Classic key to try, 12 hex digits (repeatable)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
@@ -58,10 +58,7 @@ def main():
         list_hardware()
         return 0
 
-    settings = {"extra_mifare_keys": []}
-    for item in args.key:
-        name, _, value = item.partition("=")
-        settings[name.strip()] = bytes.fromhex(value.strip())
+    settings = {"extra_mifare_keys": [bytes.fromhex(item) for item in args.key]}
 
     try:
         reader = open_reader(args.reader, args.device, args.baud, args.ccid,
