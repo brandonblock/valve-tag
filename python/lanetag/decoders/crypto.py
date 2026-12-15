@@ -1,7 +1,7 @@
 """HKDF-SHA256 and AES-128-ECB in pure Python, for the vendor formats whose
 MIFARE keys or payloads are derived or encrypted (Bambu, Snapmaker,
-Creality). Zmod's and Kiln's Python have no cryptography package; these
-are only run on a few blocks per scan, so speed does not matter."""
+Creality). The target images ship no cryptography package; these are only
+run on a few blocks per scan, so speed does not matter."""
 
 import hashlib
 import hmac
@@ -29,6 +29,7 @@ def key_matches(key, expected_sha256):
 
 # --- AES-128 ---------------------------------------------------------------
 
+
 def _build_sbox():
     sbox = [0] * 256
     p = q = 1
@@ -41,8 +42,13 @@ def _build_sbox():
         q &= 0xFF
         if q & 0x80:
             q ^= 0x09
-        x = q ^ (((q << 1) | (q >> 7)) & 0xFF) ^ (((q << 2) | (q >> 6)) & 0xFF) \
-            ^ (((q << 3) | (q >> 5)) & 0xFF) ^ (((q << 4) | (q >> 4)) & 0xFF)
+        x = (
+            q
+            ^ (((q << 1) | (q >> 7)) & 0xFF)
+            ^ (((q << 2) | (q >> 6)) & 0xFF)
+            ^ (((q << 3) | (q >> 5)) & 0xFF)
+            ^ (((q << 4) | (q >> 4)) & 0xFF)
+        )
         sbox[p] = x ^ 0x63
         if p == 1:
             break
@@ -74,7 +80,7 @@ def _mul(a, b):
 def _expand_key(key):
     if len(key) != 16:
         raise ValueError("AES-128 needs a 16-byte key")
-    words = [list(key[i:i + 4]) for i in range(0, 16, 4)]
+    words = [list(key[i : i + 4]) for i in range(0, 16, 4)]
     for i in range(4, 44):
         word = list(words[i - 1])
         if i % 4 == 0:
@@ -82,7 +88,7 @@ def _expand_key(key):
             word = [_SBOX[b] for b in word]
             word[0] ^= _RCON[i // 4 - 1]
         words.append([a ^ b for a, b in zip(words[i - 4], word)])
-    return [sum(words[r * 4:r * 4 + 4], []) for r in range(11)]
+    return [sum(words[r * 4 : r * 4 + 4], []) for r in range(11)]
 
 
 def _add_round_key(state, round_key):
@@ -102,12 +108,14 @@ def _mix_columns(s, inverse=False):
     out = []
     coeffs = (14, 11, 13, 9) if inverse else (2, 3, 1, 1)
     for col in range(4):
-        column = s[col * 4:col * 4 + 4]
+        column = s[col * 4 : col * 4 + 4]
         for row in range(4):
-            out.append(_mul(column[0], coeffs[(0 - row) % 4])
-                       ^ _mul(column[1], coeffs[(1 - row) % 4])
-                       ^ _mul(column[2], coeffs[(2 - row) % 4])
-                       ^ _mul(column[3], coeffs[(3 - row) % 4]))
+            out.append(
+                _mul(column[0], coeffs[(0 - row) % 4])
+                ^ _mul(column[1], coeffs[(1 - row) % 4])
+                ^ _mul(column[2], coeffs[(2 - row) % 4])
+                ^ _mul(column[3], coeffs[(3 - row) % 4])
+            )
     return out
 
 
@@ -139,4 +147,4 @@ def aes128_ecb(key, data, decrypt=False):
     if len(data) % 16:
         raise ValueError("AES-ECB data must be a multiple of 16 bytes")
     fn = aes128_decrypt_block if decrypt else aes128_encrypt_block
-    return b"".join(fn(key, data[i:i + 16]) for i in range(0, len(data), 16))
+    return b"".join(fn(key, data[i : i + 16]) for i in range(0, len(data), 16))

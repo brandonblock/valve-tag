@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lanetag import klipper_plugin, pressure_advance  # noqa: E402
 from test_klipper_platform import FakeConfig, FakePrinter, FakeSensor, FakeWebhooks  # noqa: E402
-from test_plugin import FakeZmodColor  # noqa: E402
 from test_pressure_advance import FakeSaveVariables, FakeSpoolman, Gcmd, WrappingGcode  # noqa: E402
 
 
@@ -58,14 +57,12 @@ class T1SetupTest(unittest.TestCase):
 
     def test_override_on_live_and_saved(self):
         stock = []
-        plugin, gcode = make("flsun", self.folder, stock=stock)
+        plugin, gcode = make("klipper", self.folder, stock=stock, options={"pa_key": "t1"})
         pa = plugin.pressure_advance
         self.assertFalse(pa.override)
-        self.assertIsNone(plugin.platform._spool_timer)
         info = setup(plugin, gcode, OVERRIDE=1)
         self.assertTrue(pa.override)
         self.assertEqual(gcode.commands["SET_PRESSURE_ADVANCE"], pa.cmd_SET_PRESSURE_ADVANCE)
-        self.assertIsNotNone(plugin.platform._spool_timer)
         with open(self.path) as handle:
             self.assertEqual(json.load(handle), {"pa_override": True})
         self.assertIn("pa_t1_04", plugin.spoolman.fields)
@@ -76,12 +73,13 @@ class T1SetupTest(unittest.TestCase):
                          (True, False, {"pa_override": True}))
 
         # Klipper restarts: the saved choice wins over the config file.
-        again, _ = make("flsun", self.folder, options={"pa_override": False})
+        again, _ = make("klipper", self.folder, options={"pa_override": False, "pa_key": "t1"})
         self.assertTrue(again.pressure_advance.override)
 
     def test_override_off_passes_the_slicer_value(self):
         stock = []
-        plugin, gcode = make("flsun", self.folder, options={"pa_override": True}, stock=stock)
+        plugin, gcode = make("klipper", self.folder, options={"pa_override": True, "pa_key": "t1"},
+                             stock=stock)
         pa = plugin.pressure_advance
         plugin.platform._active_spool_read(True, 38)
         pa._cache[38] = {"extra": {"pa_t1_04": "0.031"}, "title": "PLA"}
@@ -91,7 +89,7 @@ class T1SetupTest(unittest.TestCase):
         self.assertEqual(stock, [{"ADVANCE": "0.04"}])
 
     def test_record_and_auto_refused(self):
-        plugin, gcode = make("flsun", self.folder)
+        plugin, gcode = make("klipper", self.folder)
         with self.assertRaises(ValueError):
             setup(plugin, gcode, RECORD=1)
         with self.assertRaises(ValueError):
@@ -101,7 +99,7 @@ class T1SetupTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path))
 
     def test_reset_goes_back_to_the_config(self):
-        plugin, gcode = make("flsun", self.folder)
+        plugin, gcode = make("klipper", self.folder)
         setup(plugin, gcode, OVERRIDE=1)
         info = setup(plugin, gcode, RESET=1)
         self.assertFalse(plugin.pressure_advance.override)
@@ -109,7 +107,7 @@ class T1SetupTest(unittest.TestCase):
         self.assertIn("NFC: pressure advance override off (back to the config file's values)", info)
 
     def test_no_params_reports(self):
-        plugin, gcode = make("flsun", self.folder, options={"pa_override": True})
+        plugin, gcode = make("klipper", self.folder, options={"pa_override": True})
         info = setup(plugin, gcode, FIELDS=0)
         self.assertEqual(info, ["NFC: pressure advance override on"])
         self.assertFalse(os.path.exists(self.path))
@@ -117,41 +115,8 @@ class T1SetupTest(unittest.TestCase):
     def test_bad_file_ignored(self):
         with open(self.path, "w") as handle:
             handle.write('{"pa_override": "yes", "pa_auto_calibrate": "never"')
-        plugin, _ = make("flsun", self.folder)
+        plugin, _ = make("klipper", self.folder)
         self.assertEqual(plugin.pressure_advance.saved, {})
-
-
-class CreatorFiveSetupTest(unittest.TestCase):
-    def setUp(self):
-        self.folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.folder)
-
-    def test_record_turned_on_later_records(self):
-        stock = []
-        gcode_objects = {"zmod_color": FakeZmodColor(4, None),
-                         "save_variables": FakeSaveVariables({"afc_spool_lane1": 7})}
-        plugin, gcode = make("zmod", self.folder, objects=gcode_objects)
-        plugin.platform.zmod_color = gcode_objects["zmod_color"]
-        gcode.commands["SET_PA_ADVANCE"] = lambda gcmd: stock.append(dict(gcmd.params))
-        pa = plugin.pressure_advance
-        self.assertFalse(pa.enabled)
-        self.assertTrue(pa.measures())
-        recorded = []
-        pa.record = lambda head, value, spool, force=False: recorded.append((head, value, spool))
-        setup(plugin, gcode, OVERRIDE=1, RECORD=1, AUTO="missing")
-        self.assertEqual((pa.override, pa.record_enabled, pa.auto_calibrate), (True, True, "missing"))
-        gcode.commands["SET_PA_ADVANCE"](SetupGcmd(gcode, ENABLE=1, T0="0.03", T1="99"))
-        self.assertEqual(stock, [{"ENABLE": "1", "T0": "0.03", "T1": "99"}])
-        self.assertEqual(recorded, [(0, 0.03, 7)])
-        self.assertIn("pa_c5_04", plugin.spoolman.fields)
-
-    def test_ad5x_measures_nothing(self):
-        objects = {"zmod_color": FakeZmodColor(1, None)}
-        plugin, gcode = make("zmod", self.folder, objects=objects)
-        plugin.platform.zmod_color = objects["zmod_color"]
-        self.assertFalse(plugin.pressure_advance.measures())
-        with self.assertRaises(ValueError):
-            setup(plugin, gcode, RECORD=1)
 
 
 class VariablesTest(unittest.TestCase):
@@ -164,30 +129,21 @@ class VariablesTest(unittest.TestCase):
         self.variables = {"print_autopa": 1}
 
     def make(self, options=None):
-        objects = {"zmod_color": FakeZmodColor(4, None),
-                   "save_variables": FakeSaveVariables(self.variables)}
-        plugin, gcode = make("zmod", self.folder, options=options, objects=objects)
-        plugin.platform.zmod_color = objects["zmod_color"]
-        return plugin, gcode
+        objects = {"save_variables": FakeSaveVariables(self.variables)}
+        return make("klipper", self.folder, options=options, objects=objects)
 
     def test_setup_writes_variables(self):
         plugin, gcode = self.make()
-        info = setup(plugin, gcode, OVERRIDE=1, AUTO="missing", PRINT_SETUP=0, FIELDS=0)
-        self.assertEqual((self.variables["lanetag_pa_override"], self.variables["lanetag_pa_auto"],
-                          self.variables["lanetag_print_setup"]), (1, "missing", 0))
+        info = setup(plugin, gcode, OVERRIDE=1, FIELDS=0)
+        self.assertEqual(self.variables["lanetag_pa_override"], 1)
         self.assertNotIn("lanetag_pa_record", self.variables)
         self.assertFalse(os.path.exists(self.path))
         pa = plugin.pressure_advance
-        self.assertEqual((pa.override, pa.auto_calibrate, pa.print_setup), (True, "missing", False))
-        self.assertIn("NFC: pressure advance override on, record off, auto calibrate missing,"
-                      " print setup off (saved in save_variables)", info)
-        status = pa.get_status()
-        self.assertEqual((status["saved_in"], status["print_setup"], status["print_setup_enabled"]),
-                         ("variables", False, False))
+        self.assertTrue(pa.override)
+        self.assertIn("NFC: pressure advance override on (saved in save_variables)", info)
 
         again, _ = self.make(options={"pa_override": False})
         self.assertTrue(again.pressure_advance.override)
-        self.assertFalse(again.pressure_advance.print_setup)
 
     def test_save_variable_from_anywhere(self):
         plugin, gcode = self.make()
@@ -249,27 +205,9 @@ class VariablesTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path))
 
     def test_print_setup_refused_without_hooks(self):
-        plugin, gcode = make("flsun", self.folder)
+        plugin, gcode = make("klipper", self.folder)
         with self.assertRaises(ValueError):
             setup(plugin, gcode, PRINT_SETUP=0)
-
-
-class KilnTest(unittest.TestCase):
-    def test_not_offered(self):
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder)
-        plugin, _ = make("kiln", folder)
-        self.assertFalse(plugin.pressure_advance.setup_available())
-
-    def test_pa_calibrate_registered_and_refused(self):
-        # The shared PA_CALIBRATE macro calls NFC_PA_CALIBRATE: it exists here too.
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder)
-        plugin, gcode = make("kiln", folder)
-        self.assertIn("NFC_PA_CALIBRATE", gcode.commands)
-        with self.assertRaises(ValueError) as err:
-            gcode.commands["NFC_PA_CALIBRATE"](SetupGcmd(gcode))
-        self.assertIn("Creator 5", str(err.exception))
 
 
 if __name__ == "__main__":

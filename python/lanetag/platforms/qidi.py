@@ -49,7 +49,7 @@ class QidiPlatform(KlipperPlatform):
         self.sensor_name = config.get("filament_sensor", "filament_switch_sensor")
         self.filament_db = config.get("filament_db", FILAMENT_DB)
         self._catalog = None
-        self.filament_id = None      # last ID written to slot 16
+        self.filament_id = None  # last ID written to slot 16
 
     def catalog(self):
         """QIDI's filament catalog, {} when it cannot be read."""
@@ -76,13 +76,18 @@ class QidiPlatform(KlipperPlatform):
         vendor = vendor.upper()
         material = (scan.material() or "").upper()
         for entry in catalog.values():
-            if (vendor and entry.get("type", "").upper() == material
-                    and entry.get("filament_vendor", "").upper() == vendor):
+            if (
+                vendor
+                and entry.get("type", "").upper() == material
+                and entry.get("filament_vendor", "").upper() == vendor
+            ):
                 return entry.get("filament_id")
         for candidate in generic_materials(material):
             for entry in catalog.values():
-                if (entry.get("type", "").upper() == candidate
-                        and entry.get("filament_vendor") == "Generic"):
+                if (
+                    entry.get("type", "").upper() == candidate
+                    and entry.get("filament_vendor") == "Generic"
+                ):
                     return entry.get("filament_id")
         return None
 
@@ -97,8 +102,9 @@ class QidiPlatform(KlipperPlatform):
         event = KlipperPlatform.state_event(self, assigned)
         if event or not assigned:
             return event
-        variables = getattr(self.printer.lookup_object("save_variables", None),
-                            "allVariables", None) or {}
+        variables = (
+            getattr(self.printer.lookup_object("save_variables", None), "allVariables", None) or {}
+        )
         saved = variables.get("filament_slot16")
         if saved is None or self.filament_id is None:
             return None
@@ -106,13 +112,13 @@ class QidiPlatform(KlipperPlatform):
 
     def clear_assignment(self, label, respond, run_gcode):
         if self.vo_spoolman():
-            run_gcode("VO_SPOOLMAN_SLOT SLOT=%d SPOOL=0" % SLOT)
+            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL=0")
             # VO's sync goes dormant when its last binding clears and leaves
             # the previously active spool in place; null it so nothing books
             # usage against it.
             self.core._set_active_spool(None)
             self._active_spool = None
-            respond("NFC: %s de-registered; slot %d has no spool" % (label, SLOT))
+            respond(f"NFC: {label} de-registered; slot {int(SLOT)} has no spool")
             return
         KlipperPlatform.clear_assignment(self, label, respond, run_gcode)
 
@@ -125,7 +131,7 @@ class QidiPlatform(KlipperPlatform):
     def status_lines(self):
         lines = KlipperPlatform.status_lines(self)
         if self.filament_id is not None:
-            lines.append("External spool (slot %d): QIDI %s" % (SLOT, self.filament_id))
+            lines.append(f"External spool (slot {int(SLOT)}): QIDI {self.filament_id}")
         return lines
 
     def assign(self, scan, slot_number, slots, label, respond, run_gcode):
@@ -137,34 +143,39 @@ class QidiPlatform(KlipperPlatform):
         core._write_lane_data(1, core._lane_info(scan, material or None, color or None))
         self.filament_id = self.qidi_id(scan)
         if self.filament_id is None:
-            respond("NFC: no QIDI filament ID for %s; slot %d keeps its filament"
-                    % (scan.title(), SLOT))
+            respond(
+                f"NFC: no QIDI filament ID for {scan.title()}; slot {int(SLOT)} keeps its filament"
+            )
         else:
-            run_gcode('SAVE_VARIABLE VARIABLE=filament_slot16 VALUE=\'"%s"\'' % self.filament_id)
+            run_gcode(f"SAVE_VARIABLE VARIABLE=filament_slot16 VALUE='\"{self.filament_id}\"'")
             if color:
-                run_gcode('SAVE_VARIABLE VARIABLE=color_slot16 VALUE="[\'%s\']"' % color)
+                run_gcode(f"SAVE_VARIABLE VARIABLE=color_slot16 VALUE=\"['{color}']\"")
         if spool is not None:
             if self.vo_spoolman():
-                run_gcode("VO_SPOOLMAN_SLOT SLOT=%d SPOOL=%d" % (SLOT, spool["id"]))
+                run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL={int(spool['id'])}")
             else:
                 core._set_active_spool(spool["id"])
                 self._active_spool = spool["id"]
-            if core.bind_card_uid and scan.uid and core.spoolman is not None \
-                    and not is_bound(spool, scan.uid):
+            if (
+                core.bind_card_uid
+                and scan.uid
+                and core.spoolman is not None
+                and not is_bound(spool, scan.uid)
+            ):
                 core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
-            respond("NFC: %s now has %s (Spoolman spool %d)"
-                    % (label, scan.title(), spool["id"]))
+            respond(f"NFC: {label} now has {scan.title()} (Spoolman spool {int(spool['id'])})")
             return
         if self.vo_spoolman():
-            run_gcode("VO_SPOOLMAN_SLOT SLOT=%d SPOOL=0" % SLOT)
-            respond("NFC: %s now has %s; not in Spoolman, so slot %d has no spool"
-                    % (label, scan.title(), SLOT))
+            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL=0")
+            respond(
+                f"NFC: {label} now has {scan.title()}; not in Spoolman, so slot {SLOT} has no spool"
+            )
         elif self.clear_active_spool:
             core._set_active_spool(None)
             self._active_spool = None
-            text = " ".join(p for p in (material, "#" + color if color else "") if p) \
-                or scan.title()
-            respond("NFC: %s now has %s; not in Spoolman, so no spool is active"
-                    % (label, text))
+            text = (
+                " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
+            )
+            respond(f"NFC: {label} now has {text}; not in Spoolman, so no spool is active")
         else:
-            respond("NFC: %s now has %s (not in Spoolman)" % (label, scan.title()))
+            respond(f"NFC: {label} now has {scan.title()} (not in Spoolman)")

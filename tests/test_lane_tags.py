@@ -1,12 +1,11 @@
-"""The `lane_tags lanetag_klipper` object (lane-status-spec section 2.4) and
-NFC_ASSIGN LANE=, on the Zmod fakes (test_plugin.py) and the Kiln ones."""
+"""The `lane_tags lanetag_klipper` object (lane-status-spec section 2.4)."""
 
 import unittest
 
 from helpers import text_record, type2_tag
 
-import test_kiln_plugin as kiln_tests
-import test_plugin as zmod_tests
+import test_plugin as plugin_tests
+from test_plugin import afc_lanes
 from lanetag import __version__, lane_tags
 from lanetag.readers.base import Reader
 from lanetag.readers.ccid import CcidReader
@@ -22,7 +21,7 @@ def status(plugin):
 
 class LaneTagsTest(unittest.TestCase):
     def test_registered_with_every_key_from_the_start(self):
-        plugin, _, _ = zmod_tests.make_plugin()
+        plugin, _, _ = plugin_tests.make_plugin()
         st = status(plugin)
         self.assertEqual(set(st), KEYS)
         self.assertEqual(st["spec_version"], "0.1")
@@ -33,7 +32,7 @@ class LaneTagsTest(unittest.TestCase):
             "lanes": {}, "pending": None})
 
     def test_reader_connected_and_lost(self):
-        plugin, _, _ = zmod_tests.make_plugin()
+        plugin, _, _ = plugin_tests.make_plugin()
         reader = Pn532Reader("/dev/ttyUSB0")
         plugin._reader_changed("connected", "PN532 on /dev/ttyUSB0", "",
                                lane_tags.reader_details(reader))
@@ -45,21 +44,23 @@ class LaneTagsTest(unittest.TestCase):
                          {"type": "pn532", "alive": False, "lanes": [], "port": "/dev/ttyUSB0"})
 
     def test_new_dicts_each_status(self):
-        plugin, _, _ = zmod_tests.make_plugin()
+        plugin, _, _ = plugin_tests.make_plugin()
         self.assertIsNot(status(plugin)["tags"], status(plugin)["tags"])
 
     def test_pending_tag_and_spool(self):
-        plugin, gcode, _ = zmod_tests.make_plugin()
+        plugin, gcode, objects = plugin_tests.make_plugin()
+        objects["AFC"] = afc_lanes()
         scan = plugin._process(type2_tag(text_record("PETG:00FF00")))
         scan.spool = {"id": 12, "extra": {}, "filament": {"material": "PETG"}}
         plugin._handle_scan(scan)
         self.assertEqual(status(plugin)["tags"]["pending"],
                          {"uid": scan.uid, "spool": {"tracker": "spoolman", "id": "12"}})
-        gcode.commands["NFC_CANCEL"](zmod_tests.FakeGcmd(gcode))
+        gcode.commands["NFC_CANCEL"](plugin_tests.FakeGcmd(gcode))
         self.assertIsNone(status(plugin)["tags"]["pending"])
 
     def test_pending_without_a_spool(self):
-        plugin, _, _ = zmod_tests.make_plugin()
+        plugin, _, objects = plugin_tests.make_plugin()
+        objects["AFC"] = afc_lanes()
         scan = plugin._process(type2_tag(text_record("PETG:00FF00")))
         plugin._handle_scan(scan)
         self.assertEqual(status(plugin)["tags"]["pending"], {"uid": scan.uid, "spool": None})
@@ -82,63 +83,6 @@ class LaneTagsTest(unittest.TestCase):
         cc.device = Device()
         self.assertEqual(lane_tags.reader_details(cc), {"type": "ccid", "port": "1-1.4"})
         self.assertEqual(lane_tags.reader_details(Reader()), {"type": None, "port": None})
-
-
-class AssignLaneTest(unittest.TestCase):
-    def _scan(self, plugin, text="PETG:00FF00"):
-        plugin._handle_scan(plugin._process(type2_tag(text_record(text))))
-
-    def test_zmod_lane_names(self):
-        plugin, gcode, _ = zmod_tests.make_plugin()
-        self._scan(plugin)
-        gcode.commands["NFC_ASSIGN"](zmod_tests.FakeGcmd(gcode, LANE="lane2"))
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=2 HEX=00FF00 TYPE=PETG SILENT=1"])
-        self.assertIsNone(plugin.pending)
-
-    def test_t_and_e_names_count_from_zero(self):
-        for name in ("T2", "E2"):
-            plugin, gcode, _ = zmod_tests.make_plugin()
-            self._scan(plugin)
-            gcode.commands["NFC_ASSIGN"](zmod_tests.FakeGcmd(gcode, LANE=name))
-            self.assertEqual(gcode.in_command,
-                             ["CHANGE_ZCOLOR SLOT=3 HEX=00FF00 TYPE=PETG SILENT=1"], name)
-
-    def test_unknown_lane_keeps_the_scan(self):
-        plugin, gcode, _ = zmod_tests.make_plugin()
-        self._scan(plugin)
-        for name in ("lane9", "Lane_X", ""):
-            with self.assertRaises(zmod_tests.CommandError):
-                gcode.commands["NFC_ASSIGN"](zmod_tests.FakeGcmd(gcode, LANE=name))
-        self.assertIsNotNone(plugin.pending)
-        self.assertEqual(gcode.in_command, [])
-
-    def test_kiln_without_afc(self):
-        plugin, gcode, _ = kiln_tests.make_plugin()
-        self._scan(plugin)
-        gcode.commands["NFC_ASSIGN"](kiln_tests.FakeGcmd(gcode, LANE="lane4"))
-        self.assertEqual(gcode.in_command, ["IFS_SET_MATERIAL SLOT=4 TYPE=PETG COLOR=00FF00"])
-
-    def test_kiln_afc_lane_names(self):
-        plugin, gcode, objects = kiln_tests.make_plugin()
-
-        class Lane(object):
-            def __init__(self, name):
-                self.name = name
-                self.spool_id = None
-        # AFC's lane names need not follow the slot numbers.
-        by_slot = {1: Lane("left"), 2: Lane("lane1"), 3: Lane("c"), 4: Lane("d")}
-
-        class Unit(object):
-            def lane_for_slot(self, slot):
-                return by_slot.get(slot)
-
-        class Afc(object):
-            units = {"IFS": Unit()}
-            lanes = {lane.name: lane for lane in by_slot.values()}
-        objects["AFC"] = Afc()
-        self._scan(plugin)
-        gcode.commands["NFC_ASSIGN"](kiln_tests.FakeGcmd(gcode, LANE="lane1"))
-        self.assertEqual(gcode.in_command, ["IFS_SET_MATERIAL SLOT=2 TYPE=PETG COLOR=00FF00"])
 
 
 if __name__ == "__main__":

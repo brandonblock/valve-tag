@@ -7,18 +7,18 @@ import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-
 from lanetag.readers import detect
 from lanetag.transport import usb_serial, usbfs
 from lanetag.transport.serial_port import SerialError
 
 
 def iface(number, cls, eps=(0x82, 0x02), max_packet=64):
-    return usbfs.UsbInterface(number, cls, 0, 0, [
-        usbfs.UsbEndpoint(ep, "Bulk", max_packet) for ep in eps], [])
+    return usbfs.UsbInterface(
+        number, cls, 0, 0, [usbfs.UsbEndpoint(ep, "Bulk", max_packet) for ep in eps], []
+    )
 
 
-class FakeDevice(object):
+class FakeDevice:
     def __init__(self, vid, pid, interfaces, name="1-1.2"):
         self.vid = vid
         self.pid = pid
@@ -29,19 +29,27 @@ class FakeDevice(object):
 
     @property
     def ident(self):
-        return "%04x:%04x" % (self.vid, self.pid)
+        return f"{self.vid:04x}:{self.pid:04x}"
 
     def describe(self):
-        return "Fake (%s)" % self.ident
+        return f"Fake ({self.ident})"
 
 
-CH340 = lambda: FakeDevice(0x1a86, 0x7523, [iface(0, 0xFF, max_packet=32)])
-CP2102 = lambda: FakeDevice(0x10c4, 0xea60, [iface(0, 0xFF)])
-ESP32C3 = lambda: FakeDevice(0x303a, 0x1001, [
-    iface(0, 0x02, eps=(0x83,)), iface(1, 0x0A), iface(2, 0xFF)], "1-1.4")
+def CH340():
+    return FakeDevice(0x1A86, 0x7523, [iface(0, 0xFF, max_packet=32)])
 
 
-class FakeHandle(object):
+def CP2102():
+    return FakeDevice(0x10C4, 0xEA60, [iface(0, 0xFF)])
+
+
+def ESP32C3():
+    return FakeDevice(
+        0x303A, 0x1001, [iface(0, 0x02, eps=(0x83,)), iface(1, 0x0A), iface(2, 0xFF)], "1-1.4"
+    )
+
+
+class FakeHandle:
     def __init__(self, device, packets=(), version=0x31):
         self.device = device
         self.packets = list(packets)
@@ -102,12 +110,16 @@ class PortTest(unittest.TestCase):
     def test_ch340_setup(self):
         port, handle = self.open(CH340())
         self.assertEqual(handle.claimed, [0])
-        self.assertEqual(handle.controls, [
-            (0xC0, 0x5F, 0, 0, 2),               # version
-            (0x40, 0xA1, 0, 0, b""),             # serial init
-            (0x40, 0x9A, 0x1312, 0xCC83, b""),   # 115200, no packet buffering
-            (0x40, 0x9A, 0x2518, 0xC3, b""),     # 8N1, RX and TX on
-            (0x40, 0xA4, 0xFF, 0, b"")])         # DTR and RTS off
+        self.assertEqual(
+            handle.controls,
+            [
+                (0xC0, 0x5F, 0, 0, 2),  # version
+                (0x40, 0xA1, 0, 0, b""),  # serial init
+                (0x40, 0x9A, 0x1312, 0xCC83, b""),  # 115200, no packet buffering
+                (0x40, 0x9A, 0x2518, 0xC3, b""),  # 8N1, RX and TX on
+                (0x40, 0xA4, 0xFF, 0, b""),
+            ],
+        )  # DTR and RTS off
         self.assertEqual(port.packet, 32)
 
     def test_old_ch340_keeps_bit_7_clear(self):
@@ -116,11 +128,15 @@ class PortTest(unittest.TestCase):
 
     def test_cp210x_setup_and_close(self):
         port, handle = self.open(CP2102())
-        self.assertEqual(handle.controls, [
-            (0x41, 0x00, 1, 0, b""),
-            (0x41, 0x1E, 0, 0, struct.pack("<I", 115200)),
-            (0x41, 0x03, 0x0800, 0, b""),
-            (0x41, 0x07, 0x0300, 0, b"")])
+        self.assertEqual(
+            handle.controls,
+            [
+                (0x41, 0x00, 1, 0, b""),
+                (0x41, 0x1E, 0, 0, struct.pack("<I", 115200)),
+                (0x41, 0x03, 0x0800, 0, b""),
+                (0x41, 0x07, 0x0300, 0, b""),
+            ],
+        )
         port.close()
         self.assertEqual(handle.controls[-1], (0x41, 0x00, 0, 0, b""))
         self.assertTrue(handle.closed)
@@ -128,9 +144,10 @@ class PortTest(unittest.TestCase):
     def test_cdc_acm_setup(self):
         _, handle = self.open(ESP32C3())
         self.assertEqual(handle.claimed, [0, 1])
-        self.assertEqual(handle.controls, [
-            (0x21, 0x20, 0, 0, struct.pack("<IBBB", 115200, 0, 0, 8)),
-            (0x21, 0x22, 0, 0, b"")])
+        self.assertEqual(
+            handle.controls,
+            [(0x21, 0x20, 0, 0, struct.pack("<IBBB", 115200, 0, 0, 8)), (0x21, 0x22, 0, 0, b"")],
+        )
 
     def test_reads_one_packet_at_a_time_and_buffers(self):
         port, handle = self.open(CP2102(), [b"\x00\x00\xff\x00\xff\x00", b"abc"])
@@ -175,7 +192,8 @@ class PortTest(unittest.TestCase):
                 usb_serial.UsbSerialPort("usb:1-1.2").open()
         finally:
             usb_serial.find_device, usbfs.UsbHandle = originals
-        self.assertIn("ROOT=1", str(caught.exception))
+        self.assertIn("no access", str(caught.exception))
+        self.assertIn("group", str(caught.exception))
 
     def test_make_port(self):
         self.assertIsInstance(usb_serial.make_port("usb:1-1"), usb_serial.UsbSerialPort)
@@ -184,7 +202,7 @@ class PortTest(unittest.TestCase):
 
 class DetectTest(unittest.TestCase):
     def setUp(self):
-        self.devices = [CH340(), ESP32C3(), FakeDevice(0x0c45, 0x6366, [iface(0, 0x0E)], "1-1.3")]
+        self.devices = [CH340(), ESP32C3(), FakeDevice(0x0C45, 0x6366, [iface(0, 0x0E)], "1-1.3")]
         for device in self.devices:
             os.makedirs(device.sysfs_path, exist_ok=True)
         self.addCleanup(lambda: [shutil.rmtree(d.sysfs_path, True) for d in self.devices])

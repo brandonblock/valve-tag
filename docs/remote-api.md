@@ -15,11 +15,10 @@ API and websocket, so there is no extra port or server on the printer:
 | `lanetag_klipper/screen` | `POST http://<printer>:7125/printer/lanetag_klipper/screen` |
 
 Over the websocket the same endpoints are JSON-RPC methods `printer.lanetag_klipper.scan`
-and so on. Up to v0.11 the plugin's name was `ff_nfc` (on the FLSUN T1
-`flsun_nfc`); the endpoints still answer under `/printer/ff_nfc/...` too, for
-readers from before the rename, but the printer object is `lanetag_klipper`
-once a printer has moved (`ff_nfc` or `flsun_nfc` until its first start
-after the update). `info` says which: `"object"`. Bodies are JSON objects; Moonraker wraps replies as
+and so on. Up to v0.11 the plugin's name was `ff_nfc`; the endpoints still
+answer under `/printer/ff_nfc/...` too, for readers from before the rename,
+but the printer object is `lanetag_klipper` once a printer has moved
+(`ff_nfc` until its first start after the update). `info` says which: `"object"`. Bodies are JSON objects; Moonraker wraps replies as
 `{"result": ...}` and errors as HTTP 400 with
 `{"error": {"message": "..."}}`. Moonraker's authorization applies: a reader
 whose address is not in `[authorization] trusted_clients` sends an API key
@@ -58,7 +57,7 @@ One tag read:
 | `block_size` | Type 5 block size (default 4). |
 | `sak`, `atqa` | Optional, from anticollision. |
 | `incomplete` | The tag left the reader before it was fully read; nothing is done. |
-| `slot` | Optional. A reader fixed to one slot (one reader per IFS slot or toolhead) names it here: the spool is assigned to that slot straight away, without the prompt. `0` or missing: prompt as usual. |
+| `slot` | Optional. A reader fixed to one slot (one reader per slot or toolhead) names it here: the spool is assigned to that slot straight away, without the prompt. `0` or missing: prompt as usual. |
 
 Klipper endpoints must answer at once, and decoding plus the Spoolman
 lookup take longer, so the scan is accepted and processed in the
@@ -110,10 +109,7 @@ scan's outcome:
 ```
 
 A 404 from Moonraker means LaneTag for Klipper is not installed, is older than this
-API, or Klipper is not running. Before LaneTag for Klipper (ff_nfc, then
-lanetag_klipper) the plugin was zmod_nfc on Zmod and KILN_NFC on Kiln OS; the same API is at
-`/printer/zmod_nfc/...` (object `zmod_nfc`) and `/printer/kiln_nfc/...`
-(object `kiln_nfc`) on printers that still run those.
+API, or Klipper is not running.
 
 ## POST /printer/lanetag_klipper/assign
 

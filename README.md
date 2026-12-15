@@ -7,8 +7,8 @@
 
 **Formerly lanetag-nfc / LaneTag USB / FF_NFC.** From v0.12.0 the plugin's
 own name is `lanetag_klipper` too: the `[lanetag_klipper]` section, Klipper
-object and Zmod and Kiln plugin name (up to v0.11 all `ff_nfc`, and
-`[flsun_nfc]` on the FLSUN T1). Updated printers move over by themselves; see
+object and plugin name (up to v0.11 all `ff_nfc`). Updated printers move
+over by themselves; see
 [Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120). The `NFC_*`
 commands are unchanged. Part of the LaneTag family: this plugin runs on
 the printer with a USB reader; [LaneTag Station Wi-Fi](https://github.com/DIEHARDave/LaneTag)
@@ -19,21 +19,13 @@ is the ESP32 Wi-Fi reader, which also works with it but isn't needed.
 NFC/RFID filament tags and **Spoolman QR labels** for Klipper printers,
 as one plugin:
 
-* **Zmod** on the **Flashforge AD5X** (four-slot IFS) and the **Flashforge
-  Creator 5** (four toolheads).
-* **[Kiln OS](https://github.com/djvalic/kiln-os)** on the **Flashforge
-  AD5X**.
-* **FLSUN T1 / T1 Pro** (formerly FLSUN_NFC), through
-  [FLSUN_Updater](https://github.com/DIEHARDave/deltakit-updater).
-* **[OpenCreator](https://opencreatorcfw.github.io/)** on the **Flashforge
-  Creator 5 / 5 Pro**, as an `oc-plugin` plugin (AFC tool lanes). See
-  [OpenCreator](#opencreator-creator-5--5-pro). New; not yet run on
-  OpenCreator.
+* **Qidi printers on [Valve Oil](#qidi-valve-oil)** (Max 3, Max 4, Plus4,
+  ...): the external spool, slot 16 of the QIDI Box model, via the `qidi`
+  platform. This is the platform this fork is built and tested for.
 * **Any other Klipper printer with Moonraker** (Sovol, Voron, RatRig, ...):
   one toolhead, or the lanes of the
   [AFC-Klipper-Add-On](https://github.com/AFCProject/AFC-Klipper-Add-On).
-  See [Other Klipper printers](#other-klipper-printers). New; not yet run on
-  a Sovol.
+  See [Other Klipper printers](#other-klipper-printers).
 
 There are two ways to tell the printer which spool you are loading:
 
@@ -43,38 +35,28 @@ There are two ways to tell the printer which spool you are loading:
   printer's own camera. No extra hardware is needed. See
   [Spoolman QR labels](#spoolman-qr-labels).
 
-Either way, a prompt asks which IFS slot or toolhead the spool goes in. You
-pick one, or simply insert the filament into an empty slot, and the slot gets
-the spool's material and color (on Kiln OS also its nozzle temperature). If
-Spoolman is set up, the slot also gets the Spoolman spool.
+Either way, the spool's material and color go to the loaded slot, and with
+Spoolman set up the slot also gets the Spoolman spool. On a printer with
+several slots or lanes, a prompt asks where the spool goes; with one
+toolhead, a scan assigns directly.
 
 ```
 NFC tag  ──► decode (Bambu, Creality, OpenSpool, OpenPrintTag, ...) ─┐
 QR label ──► camera ──► decode (Spoolman label, OpenSpool, text) ────┤
                                                                      ▼
          look up in Spoolman (spool ID from the tag or label, or the tag's UID)
-         ──► prompt: [Slot 1] [Slot 2] [Slot 3] [Slot 4]  or insert filament
-         ──► Zmod:     slot color + material  (+ Spoolman spool via the AFC panel)
-             Kiln OS:  IFS_SET_MATERIAL type, color, temperature
-                       (+ SPOOLMAN_SET_SLOT with Kiln's spoolman plugin)
-             Kiln OS + KILN_AFC:  Spoolman spool via AFC's SET_SPOOL_ID
+         ──► one slot: assigned directly; several: prompt or insert filament
+         ──► Qidi on Valve Oil: SAVE_VARIABLE slot 16 + VO_SPOOLMAN_SLOT
+             other Klipper:  active spool (+ SET_SPOOL_ID on AFC lanes)
 ```
 
-LaneTag for Klipper was **zmod_nfc** (Zmod) and **KILN_NFC** (Kiln OS) until v0.2.0. To
-move from either, see [Moving from zmod_nfc or KILN_NFC](#moving-from-zmod_nfc-or-kiln_nfc).
-
-> **Status: early release.** On **Zmod**, tested end to end on an **AD5X**
-> and a **Creator 5**: NFC tags with an **ACR122U** reader (and a **PN532**
-> on the Creator 5), and printed Spoolman QR labels with each printer's
-> camera (scan, prompt, slot assignment and filament insert). On **Kiln OS**
-> (AD5X), the plugin loads, a CH340 "PN532 V2.0" board works through
-> LaneTag for Klipper's own USB serial driver, and camera QR scanning reads generated
-> codes; a tag read into a slot and a printed label have not been tried
-> there yet. The decoders, the QR reader, both platforms' Klipper
-> integration and the USB plumbing have unit tests, which pass under
-> Python 3.8 (Zmod) and 3.14 (Kiln OS). The ACR1552U, PN5180 and RC522
-> drivers have **not yet been run against physical readers**. Reports are
-> very welcome (see [Reporting a tag](#reporting-a-tag)).
+> **Status:** tested end to end on a **Qidi Max 4 running Valve Oil** with
+> the **ACR1552U** reader: MIFARE Classic tags (Bambu, Snapmaker and Qidi
+> formats) read, decoded and bound to Spoolman spools, slot 16 written,
+> NFC_CLEAR, unload auto-clear, mid-print rebind and live deduction all
+> hardware-verified, with the decoders, the qidi platform, the installer
+> family and the USB plumbing under unit tests. Reports are very welcome
+> (see [Reporting a tag](#reporting-a-tag)).
 
 ## Readers
 
@@ -84,7 +66,7 @@ move from either, see [Moving from zmod_nfc or KILN_NFC](#moving-from-zmod_nfc-o
 | **ACR122U** | USB (CCID) | ISO 14443A | Tested. MIFARE Classic is read through its internal PN532. |
 | Other PC/SC readers: ACR1252U, ACR1255U, Identiv, ... | USB (CCID) | depends on the reader | Same driver: any reader with the PC/SC Part 3 storage-card commands. |
 | **PN532** | USB-serial adapter (CH340, CP210x, PL2303, FTDI) | ISO 14443A | Tested with an all-in-one USB-C "PN532 V2.0" board (CH340E, HSU wired in). On other boards, set **HSU/UART** mode (both switches off on the common red and blue boards). Cannot read ISO 15693 (OpenPrintTag). |
-| **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which LaneTag for Klipper sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3 on an AD5X; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
+| **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which LaneTag for Klipper sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
 | **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; LaneTag for Klipper does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U or LaneTag Station Wi-Fi for now. |
 | **RC522** (MFRC522) | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A | SPI only, so it needs the bridge. Power it from 3.3 V. Cannot read ISO 15693 (OpenPrintTag). |
 | **[LaneTag Station Wi-Fi](https://github.com/DIEHARDave/LaneTag)** | Wi-Fi: an ESP32 with a PN532 (I2C or HSU), an RC522 (SPI) or a PN5180 (SPI) | ISO 14443A; also ISO 15693 with a PN5180 | A reader anywhere on the network, for one or several printers. No LaneTag Bridge needed: the ESP32 drives the RC522 and PN5180 itself. See [Network readers](#network-readers). |
@@ -94,17 +76,14 @@ USB-serial adapters for a PN532 (a LaneTag Bridge answers as one,
 whatever chip it carries) or a PN5180/RC522 bridge. It never probes serial
 ports that a Klipper MCU uses, or ports from unknown USB vendors.
 
-**Kiln OS on the AD5X** runs Flashforge's own 5.10 kernel, which has **no
-USB serial drivers** (no `ch341`, `cp210x` or `cdc_acm`): a PN532 board or
-an ESP32 never gets a `/dev/ttyUSB*` or `/dev/ttyACM*`. LaneTag for Klipper drives the
-CH340, CP210x and CDC-ACM (ESP32-C3/S3/C6 native USB) chips itself over
-usbfs, so they work anyway, once the [root part](#kiln-os) gives Klipper
-access to them. PL2303 and FTDI adapters only work on a kernel that has
-their drivers.
+On a kernel without USB serial drivers (`ch341`, `cp210x`, `cdc_acm`), the
+plugin drives the CH340, CP210x and CDC-ACM (ESP32-C3/S3/C6 native USB)
+chips itself over usbfs, so those boards work anyway. PL2303 and FTDI
+adapters only work on a kernel that has their drivers.
 
 Everything uses the Python standard library: no pyserial, libusb, pcscd or
-pyscard. Neither firmware's Python ships them, and building them for the
-AD5X's MIPS CPU is impractical.
+pyscard, so the same tree runs on any printer's Python without building
+native modules.
 
 ## Tag formats
 
@@ -115,7 +94,7 @@ AD5X's MIPS CPU is impractical.
 | [OpenTag3D](https://opentag3d.info) | NTAG21x / ISO 15693 | all | Spec 2.x, and the older 0.012 layout. |
 | [TigerTag](https://tigertag.io) | NTAG21x | all | Offline ID database. |
 | Bambu Lab | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box. |
-| Creality (CFS) | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box, encrypted tags included. Tested with a PN532 on an AD5X (Kiln OS + AFC): a Creality Hyper PLA tag read, matched its Spoolman spool and was linked to it. |
+| Creality (CFS) | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box, encrypted tags included. |
 | Snapmaker (U1) | MIFARE Classic 1K | ACR1552U, PN532, PN5180, RC522 | Works out of the box: the key derivation is [published](https://github.com/DnG-Crafts/U1-RFID/blob/main/docs/U1%20Tag%20Protocol.md). The tag's RSA signature is not checked, so re-written tags read too. |
 | Anycubic (ACE) | NTAG21x | all | |
 | Elegoo | NTAG21x | all | |
@@ -132,139 +111,14 @@ their public write-ups (the
 the Creality CFS RFID research and the
 [DnG-Crafts U1 Tag Protocol](https://github.com/DnG-Crafts/U1-RFID/blob/main/docs/U1%20Tag%20Protocol.md)),
 so these tags read without any setup. The `bambu_key`, `creality_key`,
-`creality_encryption_key` and `snapmaker_key` options can override them; an
+`creality_aes_key` and `snapmaker_key` options can override them; an
 override is checked against the key's known SHA-256 at startup.
 
 ## Install
 
-Every installer below except Kiln OS's and OpenCreator's `oc-plugin`
-(which download nothing) also installs the screen plugin,
-[LaneTag for HelixScreen](https://github.com/DIEHARDave/lanetag-helixscreen),
-when the printer has HelixScreen and the plugin isn't there yet. It does
-that once: an update doesn't bring it back if you remove it. It gets no
-update entry: [Printer Plugins](https://github.com/DIEHARDave/helix-plugin-manager)
-updates it, or run its `manual-install.sh` again. To skip it on a manual
-install, set `LANETAG_SCREEN=no` (Zmod: delete the screen plugin
-afterwards). On Kiln OS and OpenCreator, install it from HelixScreen's
-Printer Plugins. Then turn it on in HelixScreen: Settings > Plugins >
-LaneTag.
-
-### Zmod
-
-1. Add the section in
-   [`lanetag-klipper.moonraker.conf.example`](lanetag-klipper.moonraker.conf.example) to
-   `mod_data/user.moonraker.conf`, then restart Moonraker. Moonraker's update
-   manager now keeps the plugin up to date (release tags only). Keep the
-   section's name `[update_manager lanetag_klipper]`: Zmod finds the plugin
-   by it.
-2. Run:
-
-   ```gcode
-   ENABLE_PLUGIN name=lanetag_klipper
-   ```
-
-Zmod clones the repository into `mod_data/plugins/lanetag_klipper` and runs
-`install.sh`, which links `lanetag_klipper.py` into Klipper's extras
-directory (native Klipper and Klipper 13). Zmod then restarts Klipper. The
-plugin works with its defaults.
-
-To remove it, run `DISABLE_PLUGIN name=lanetag_klipper`.
-
-### Kiln OS
-
-Needs Kiln OS 1.0 or later (plugin API 1.6). On Kiln v0.0.x, use the
-`kiln-v0` branch (FF_NFC 0.2, the `screen.conf` hook).
-From Kiln OS v1.0.1 it is in Kiln's plugin catalog: Settings > Plugins >
-Community on the touch screen. On older Kiln OS, clone it over SSH (Kiln's
-default password is `root`):
-
-```sh
-cd /data/ad5x/plugins
-su klipper -s /bin/sh -c 'git clone https://github.com/DIEHARDave/lanetag-klipper.git lanetag_klipper'
-```
-
-Then in the console (Fluidd, Mainsail or HelixScreen):
-
-```
-ENABLE_PLUGIN NAME=lanetag_klipper ROOT=1
-```
-
-`ROOT=1` is your consent to run `root/install.sh` as root; read `root/`
-first if you like. Kiln runs it, enables the plugin and restarts Klipper.
-Plug the reader in and run `NFC_STATUS`: it names the reader once it is
-found, and says what is missing if it isn't. Fluidd > Settings > Software
-Updates then lists `lanetag-klipper`. After an update, `RESTART` Klipper: when
-`root/` changed, Kiln runs `root/update.sh` by itself.
-
-**The root part** (`root/`) is needed for USB readers and for the scan
-beep on the stock kernel (see [Beeps](#beeps)); network readers work
-without it. Kiln's `/dev/bus/usb` nodes belong to root, and a plugin runs
-as user `klipper`. Kiln copies `root/` to
-`/data/ad5x/plugins-root/lanetag_klipper` (root-owned, so root never runs
-code from the clone) and `install.sh` puts the boot script
-`S50lanetag_klipper` in
-`/data/ad5x/plugins-root/init.d`. It runs a small watcher that, whenever
-USB devices come or go, gives group `klipper` access to devices that can
-be readers: CCID-class devices and USB serial chips from the vendors
-above. It also gives group `klipper` the speaker's PWM device
-(`/dev/jz_pwm`). Nothing else is changed. Kiln starts boot scripts a
-minute or so after the touch screen, so a USB reader answers from then
-on. The root scripts log to `/data/ad5x/kiln-log/plugins-root.log`.
-
-**From FF_NFC 0.2 (the `screen.conf` hook):** after the update Kiln warns
-that the plugin "got root scripts". Run `DISABLE_PLUGIN NAME=lanetag_klipper`,
-then `ENABLE_PLUGIN NAME=lanetag_klipper ROOT=1`: `root/install.sh` removes the old
-`/data/ad5x/ff-nfc-hook.sh`, its `screen.conf` lines and its watcher.
-
-To remove the plugin: `REMOVE_PLUGIN NAME=lanetag_klipper` (Kiln runs
-`root/uninstall.sh` first), or `DISABLE_PLUGIN NAME=lanetag_klipper` to keep
-the clone.
-
-### FLSUN T1 / T1 Pro
-
-Turn on `lanetag-klipper` in FLSUN_Updater's PLUGINS window (or set
-`lanetag-klipper: yes` in `flsun_plugins.cfg`). It was FLSUN_NFC, then
-`lanetag-nfc`: where either is on, FLSUN_Updater's next run swaps it for
-lanetag-klipper by itself. Your own settings go in a `[lanetag_klipper]`
-section in `lanetag_klipper_user.cfg` next to `printer.cfg` (up to v0.11
-`[flsun_nfc]` in `flsun_nfc_user.cfg`, which the plugin renames). By hand,
-as the pi user: clone
-this repository to `~/lanetag-klipper` and run
-`~/lanetag-klipper/flsun/install.sh`.
-
-### OpenCreator (Creator 5 / 5 Pro)
-
-[OpenCreator](https://opencreatorcfw.github.io/) installs it as a plugin
-([`opencreator-plugin.json`](opencreator-plugin.json)). Over SSH on the
-printer:
-
-```sh
-oc-plugin install https://github.com/DIEHARDave/lanetag-klipper.git
-```
-
-`oc-plugin` links the Klipper module and `lanetag_klipper.cfg`, restarts Klipper, and
-adds the plugin to Fluidd/Mainsail's Software Updates as
-**oc-plugin-lanetag-klipper** (`oc-plugin update lanetag-klipper` works too). It runs
-the generic Klipper platform, so everything under
-[Other Klipper printers](#other-klipper-printers) applies: a scan asks which
-tool (or goes to the tool you insert filament into), and the tool's AFC lane
-gets the Spoolman spool with `SET_SPOOL_ID`, or a plain tag's material and
-color. Then plug a reader into the printer's USB port and run `NFC_STATUS`.
-
-* Klipper runs as root on the printer, so no udev rule or group is needed.
-* Your own settings go in a `[lanetag_klipper]` section in `printer.cfg`.
-  OpenCreator includes plugin configs after `printer.cfg`, but the plugin's
-  own `[lanetag_klipper]` sets no options, so yours still apply.
-* With Klipper on a Raspberry Pi (tunneled printer), plug the reader into
-  the Pi and run `oc-plugin install` there, or use
-  [`klipper/install.sh`](#other-klipper-printers).
-* Camera QR labels use `http://127.0.0.1/webcam/?action=snapshot`; set
-  `qr_snapshot_url` if your camera is elsewhere.
-
-`oc-plugin remove lanetag-klipper` removes it again (`oc-plugin disable
-lanetag-klipper` keeps it installed). Installed before v0.9.1, it is
-`lanetag-nfc` there: `oc-plugin remove lanetag-nfc`, then install it again
-with the command above.
+valve-tag installs on Qidi printers running Valve Oil (below). The generic
+Klipper path stays for a non-Qidi Klipper printer; it never touches the
+Qidi install.
 
 ### Other Klipper printers
 
@@ -289,7 +143,7 @@ restarts Moonraker and Klipper. Other paths: `PRINTER_DATA=...` and
 * **One toolhead:** a scan needs no prompt. The tag's Spoolman spool
   becomes the active spool, so Spoolman tracks its usage; a tag that isn't
   in Spoolman clears the active spool (`clear_active_spool: False` keeps
-  it). `lane_data` slot 1 gets the spool for OrcaSlicer and HelixScreen.
+  it). `lane_data` slot 1 gets the spool for OrcaSlicer.
 * **With AFC:** a scan asks which lane, or goes to the lane you insert the
   filament into. A Spoolman spool goes to the lane with `SET_SPOOL_ID`, a
   plain tag sets the lane's material and color.
@@ -304,84 +158,6 @@ restarts Moonraker and Klipper. Other paths: `PRINTER_DATA=...` and
 
 `~/lanetag-klipper/klipper/uninstall.sh` removes it again (in a clone made
 before v0.9.1: `~/lanetag-nfc/klipper/uninstall.sh`).
-
-### Snapmaker U1 (Extended Firmware)
-
-**Experimental.** On a Snapmaker U1 running paxx12's
-[Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
-LaneTag for Klipper can replace OpenRFID: it reads the U1's own four slot
-readers (two FM175xx chips) with no extra hardware.
-
-* A slot is read when the U1 asks for it: when filament is loaded, at
-  start-up for loaded heads, or on `FILAMENT_DT_UPDATE` /
-  `NFC_RESCAN [SLOT=<1-4>]`. The coils are not polled otherwise.
-* The result goes to Snapmaker's `filament_detect`, as OpenRFID sends it:
-  the tag's filament data (vendor, material, subtype, temperatures,
-  colors) and its UID, or only the UID for a plain sticker. The screen,
-  the slicer sync and PAXX SpoolLink take it from there.
-* **SpoolLink puts the spool on the head**: it finds the spool that holds
-  the tag's UID in `card_uids` and puts the spool's details on the head.
-  Before the U1 sees a read, LaneTag for Klipper makes sure that spool
-  exists. It looks the UID up, or takes the one spool with the tag's vendor,
-  material and color. If no spool matches, it adds one
-  (`spoolman_auto_create: True`, the default here). Then it adds the UID to
-  the spool's `card_uids`. So a Snapmaker spool loaded for the first time
-  shows up in Spoolman, and SpoolLink no longer reports
-  `no spool found for card`. A tag without filament data (a plain sticker)
-  is not added. `spoolman: False` leaves Spoolman to SpoolLink alone.
-* `NFC_TEST_SCAN` and `NFC_QR_SCAN` ask which toolhead and send it the
-  same data. `NFC_QR_SCAN` uses the U1's internal camera at
-  `http://127.0.0.1/webcam/snapshot.jpg` (about one frame a second).
-
-Install: copy the repository to `/oem/printer_data/lanetag-klipper` (the
-U1 has no git), then as root:
-
-```sh
-bash /oem/printer_data/lanetag-klipper/snapmaker_u1/install.sh
-```
-
-It links the Klipper module, adds `extended/klipper/lanetag_klipper.cfg`, adds
-a **LaneTag for Klipper** choice to Firmware Config's **Filament
-Detection** setting and picks it (OpenRFID and the stock reader stop), and
-restarts Klipper.
-
-**Filament Detection** is then the switch. LaneTag for Klipper reads the
-heads only while it is **LaneTag for Klipper** (or **External**). Pick
-**Snapmaker** or **OpenRFID** there and it goes idle and leaves the readers
-alone; `NFC_STATUS` says so. Pick **LaneTag for Klipper** again to switch
-back. The choice comes from a file the installer copies into the
-firmware's `firmware-config/functions` folder, so a firmware update
-removes it, together with the module link.
-
-Extended Firmware resets the root file system on every reboot, which would
-remove the module link, and Klipper would then stop on the unknown
-`[lanetag_klipper]` section. So the installer creates `/oem/.debug`, the firmware's
-own flag that keeps those changes across reboots. Other changes you make
-outside `/oem` are kept as well. **Reset Extended** in Firmware Config
-removes the flag again. A firmware update still removes the module link, so
-run the installer again afterwards.
-
-**Updating.** The U1's Moonraker has no update manager, so Fluidd and
-Mainsail show no update for it. Instead, as root:
-
-```sh
-bash /oem/printer_data/lanetag-klipper/snapmaker_u1/update.sh
-```
-
-It downloads the newest release (the newest `vX.Y.Z` tag), puts it in place
-of the folder and runs `install.sh` again; your settings in
-`extended/klipper/lanetag_klipper.cfg` stay as they are (up to v0.11 the
-file was `lanetag_nfc.cfg` with `[ff_nfc]`; `install.sh` moves it over). If that version is
-already installed it stops (`FORCE=1` installs it again). To try work on
-`main` that is not released yet, run it as
-`CHANNEL=main bash .../update.sh` (or `bash .../update.sh main`); the next
-plain run goes back to the newest release. If `install.sh` fails, the
-previous copy is put back. A copy installed before `update.sh` existed
-does not have it: copy the new release over the folder by hand once.
-
-`snapmaker_u1/uninstall.sh` removes the Firmware Config choice and puts the
-previous detection system (OpenRFID) back. It removes `/oem/.debug` only if
-the installer created it.
 
 ### Qidi (Valve Oil)
 
@@ -423,8 +199,7 @@ Klipper restart (see `qidi/update.sh` below). Everything the installer
 does is re-applied at boot by a systemd unit, so a QIDI firmware update
 that wipes `printer.cfg` self-heals before Klipper starts.
 
-`snapmaker_u1`-style tag writing, QR scanning and pressure advance all work
-here too; see their sections above.
+Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 
 `qidi/uninstall.sh` removes the module, the config entries, the udev rule
 and the update entry. The clone stays (your `qidi_user.cfg` with it).
@@ -432,10 +207,10 @@ and the update entry. The clone stays (your `qidi_user.cfg` with it).
 ## Renamed to lanetag_klipper (v0.12.0)
 
 Up to v0.11 the plugin's own name was `ff_nfc`: the Klipper section and
-object, the Zmod and Kiln OS plugin and folder, the Zmod update entry
-(`[update_manager ff_nfc]`) and `ff_nfc.cfg`. On the FLSUN T1 it was
-`[flsun_nfc]`. From v0.12.0 all of these are `lanetag_klipper`. The
-`NFC_*` commands, your settings and the slots' spools stay as they are.
+object, the plugin folder and the update entry (`[update_manager ff_nfc]`)
+were `ff_nfc`, and `ff_nfc.cfg` carried the section. From v0.12.0 all of
+these are `lanetag_klipper`. The `NFC_*` commands, your settings and the
+slots' spools stay as they are.
 
 An updated printer moves over by itself. The update keeps the old entry
 files, so Klipper first starts under the old name. About 10 seconds after
@@ -444,108 +219,28 @@ was in, keeps a copy of each file it changes as
 `<file>.before-lanetag_klipper`, and restarts Klipper (and Moonraker where
 its config changed):
 
-* **Zmod:** the folder `mod_data/plugins/ff_nfc` becomes
-  `mod_data/plugins/lanetag_klipper`; `plugins.cfg` includes
-  `plugins/lanetag_klipper/lanetag_klipper.cfg`; the update entry in
-  `user.moonraker.conf` becomes `[update_manager lanetag_klipper]` with the
-  new path; `[ff_nfc]` in `user.cfg` becomes `[lanetag_klipper]`; the
-  extras links follow. Software Updates then shows `lanetag_klipper`, and
-  `ENABLE_PLUGIN`/`DISABLE_PLUGIN` take `name=lanetag_klipper`.
-* **Kiln OS:** the folder `/data/ad5x/plugins/ff_nfc` becomes
-  `/data/ad5x/plugins/lanetag_klipper`, with its `plugins.cfg` include and
-  `[ff_nfc]` in `local.cfg`. Kiln keeps root's part under the plugin's
-  name, so the USB helper keeps running under the old name until you run,
-  once, `DISABLE_PLUGIN NAME=lanetag_klipper` and then
-  `ENABLE_PLUGIN NAME=lanetag_klipper ROOT=1` (Kiln and `NFC_STATUS` remind
-  you). That also removes the old `ff_nfc` root copy and boot script.
-* **FLSUN T1:** `[include flsun_nfc.cfg]` becomes
-  `[include lanetag_klipper.cfg]`, `flsun_nfc_user*.cfg` becomes
-  `lanetag_klipper_user*.cfg` with `[lanetag_klipper]`, and both Klippers'
-  module links follow. `flsun/install.sh` (FLSUN_Updater runs it) does the
-  same and renames the udev rules.
 * **Other Klipper printers:** `[include ff_nfc.cfg]` and `[ff_nfc]` in the
   config folder's `.cfg` files, the config link and the module link.
   Running `klipper/install.sh` again does the same.
-* **Snapmaker U1:** `update.sh` runs `install.sh`, which moves
-  `extended/klipper/lanetag_nfc.cfg` to `lanetag_klipper.cfg` with
-  `[lanetag_klipper]` and relinks the module.
-* **OpenCreator:** `oc-plugin` links what `opencreator-plugin.json` names,
-  now `klipper/lanetag_klipper.py` and `lanetag_klipper.cfg`. Rename a
-  `[ff_nfc]` section in `printer.cfg` to `[lanetag_klipper]` (it still
-  works until you do).
+* **Qidi on Valve Oil:** the installer's `add_includes` rewrites the
+  `[include ff_nfc.cfg]` line, and `reconcile.sh` relinks the module and
+  config files under the new names at boot or install, before Klipper
+  starts.
 
-A `[ff_nfc]` (or `[flsun_nfc]`) section the move missed still works: its
+A `[ff_nfc]` section the move missed still works: its
 settings apply to `[lanetag_klipper]`, and the plugin's log says so.
-`NFC_STATUS` says when the move couldn't finish. Network readers and
-screens: the endpoints answer under `/printer/ff_nfc/...` as well, and
-LaneTag Station Wi-Fi, LaneTag for HelixScreen and LaneTag OrcaSync find
-either name from their releases after this one. The tag keys in
-`lane_data` are `lanetag_uid` and `lanetag_name` (`ff_nfc_uid` and
-`ff_nfc_name` before are read and replaced), and the slot spools in
-`save_variables` are `lanetag_slot<n>_spool` (`ff_nfc_slot<n>_spool` is
-still read).
-
-## Update entry renamed (v0.9.1)
-
-Up to v0.9.0 the update entry had older names: `ff_nfc` on Zmod and Kiln,
-`lanetag-nfc` on the FLSUN T1, other Klipper printers and OpenCreator. From
-v0.9.1 it is `lanetag-klipper` everywhere. What changes by itself:
-
-* **Kiln OS:** with the update. Software Updates shows the new name once
-  Moonraker restarts.
-* **Zmod:** Zmod finds a plugin by its update entry's name, which must be
-  the plugin's folder name, so v0.9.1 to v0.10.x, which renamed it
-  `lanetag-klipper`, broke `ENABLE_PLUGIN name=ff_nfc` ("not found") and
-  the install step after updates. v0.11 named it back `ff_nfc`; from
-  v0.12.0 entry and folder are both `lanetag_klipper` (see above).
-* **FLSUN T1:** FLSUN_Updater swaps the `lanetag-nfc` plugin for
-  `lanetag-klipper` at its next run, with your settings.
-* **Other Klipper printers:** run `klipper/install.sh` again after the
-  update. It renames `lanetag-nfc.conf` to `lanetag-klipper.conf` and the
-  include in `moonraker.conf`, keeping your settings.
-* **OpenCreator:** the plugin id changed, so `oc-plugin remove lanetag-nfc`
-  and install it again (see [OpenCreator](#opencreator-creator-5--5-pro)).
-
-## Moving from zmod_nfc or KILN_NFC
-
-The Klipper section is now `[lanetag_klipper]` and the plugin is
-`lanetag_klipper` on both firmwares; the `NFC_*` commands are unchanged, so macros keep working.
-Slots set before keep their Spoolman spools and lane data.
-
-**From zmod_nfc (Zmod):** the two can't be loaded together (they have the
-same commands), and Klipper stops on a `[zmod_nfc]` section in `user.cfg`
-once zmod_nfc is gone, after which the plugin commands can't run. So, in
-this order:
-
-1. If `mod_data/user.cfg` has a `[zmod_nfc]` section, comment it out
-   (`#` in front of each line) for now.
-2. `DISABLE_PLUGIN name=zmod_nfc`
-3. In `mod_data/user.moonraker.conf`, replace the
-   `[update_manager zmod_nfc]` section with the one in
-   [`lanetag-klipper.moonraker.conf.example`](lanetag-klipper.moonraker.conf.example), and
-   restart Moonraker.
-4. `ENABLE_PLUGIN name=lanetag_klipper`
-5. If you commented a section out in step 1, put it back as `[lanetag_klipper]`
-   and `RESTART`.
-6. Delete `mod_data/plugins/zmod_nfc`.
-
-**From KILN_NFC (Kiln OS):**
-
-1. `DISABLE_PLUGIN NAME=nfc`
-2. If `local.cfg` has a `[kiln_nfc]` section, rename it to `[lanetag_klipper]`.
-3. [Install LaneTag for Klipper](#kiln-os). Its `root/install.sh` also removes
-   KILN_NFC's hook (`nfc-hook.sh`) and its `screen.conf` lines.
-4. Delete `/data/ad5x/plugins/nfc`.
-
-LaneTag Station Wi-Fi finds LaneTag for Klipper by itself from its next release on; until a printer is
-moved over, it keeps talking to zmod_nfc there.
+`NFC_STATUS` says when the move couldn't finish. Network readers: the
+endpoints answer under `/printer/ff_nfc/...` as well, and LaneTag Station
+Wi-Fi and LaneTag OrcaSync find either name from their releases after this
+one. The tag keys in `lane_data` are `lanetag_uid` and `lanetag_name`
+(`ff_nfc_uid` and `ff_nfc_name` before are read and replaced).
 
 ## Configuration
 
-[`lanetag_klipper.cfg`](lanetag_klipper.cfg) lists every option (Kiln OS includes it through
-`plugin.cfg`). Plugin updates replace that file, so put your settings in a
-section of your own, in `mod_data/user.cfg` on Zmod or `local.cfg` on Kiln
-OS:
+[`lanetag_klipper.cfg`](lanetag_klipper.cfg) lists every option. Plugin
+updates replace that file, so put your settings in a section of your own in
+`qidi/qidi_user.cfg` (the installer links it into `printer_data/config`;
+your settings survive updates):
 
 ```ini
 [lanetag_klipper]
@@ -553,14 +248,13 @@ prompt_timeout: 90
 spoolman_auto_create: True
 ```
 
-Klipper merges both `[lanetag_klipper]` sections, and yours wins. Options for the
-other firmware are accepted and ignored, so the same section works on every
-printer. The QR label options start with `qr_`; see
+Klipper merges both `[lanetag_klipper]` sections, and yours wins. The QR
+label options start with `qr_`; see
 [Spoolman QR labels](#spoolman-qr-labels).
 
 ## Using it
 
-A Snapmaker spool scanned for the first time, shown on HelixScreen. It is not
+A Snapmaker spool scanned for the first time. It is not
 in Spoolman yet, so the prompt offers **Add to Spoolman**:
 
 ![NFC prompt for a Snapmaker PLA SnapSpeed tag, with slot buttons and an Add to Spoolman button](docs/images/prompt-new-spool.png)
@@ -569,47 +263,28 @@ The same spool after adding it, now matched to Spoolman spool 15:
 
 ![NFC prompt for the same tag showing Spoolman spool 15 and the slot buttons](docs/images/prompt-spoolman-spool.png)
 
-1. Hold a tag to the reader (or scan a [QR label](#spoolman-qr-labels)). A
-   prompt appears in Mainsail, Fluidd and HelixScreen, showing the filament
-   and one button per IFS slot (or `T0`-`T3` on the Creator 5). Empty slots
-   are highlighted.
+1. Hold a tag to the reader (or scan a [QR label](#spoolman-qr-labels)). On
+   a printer with several slots or lanes, a prompt appears in Mainsail or
+   Fluidd, showing the filament and one button per slot;
+   empty slots are highlighted.
 2. Tap a slot, **or insert the filament into an empty slot** within the
-   prompt timeout. Inserting also works on screens that cannot show prompts,
-   such as the stock Flashforge screen.
-3. The slot gets the spool:
-   * **Zmod:** material and color. On the Creator 5, the color is snapped to
-     the closest color in its palette for Zmod's screen; lane_data
-     (OrcaSlicer, HelixScreen) keeps the tag's exact color.
-   * **Kiln OS:** material, exact color and nozzle temperature through
-     Kiln's `IFS_SET_MATERIAL`, so HelixScreen, auto-refill and OrcaSlicer
-     (through Kiln's lane data) see it. Kiln takes any material name, so
-     the tag's material is kept as it is (ASA stays ASA, `PLA Silk` becomes
-     `PLA-SILK`). `set_temperature: False` leaves the temperature alone.
-
-Zmod normally asks for the color and material after you insert filament
-(after the AD5X IFS loads it, or when a Creator 5 head sensor sees it). For a
-slot set from a tag, LaneTag for Klipper skips that popup. If the tag's prompt is still
-open when the popup would appear, LaneTag for Klipper assigns the spool to that slot
-instead. Set `skip_zmod_color_prompt: False` to keep Zmod's popup.
+   prompt timeout.
+3. The slot gets the spool: material and color, and the Spoolman spool when
+   there is one. On the qidi platform, slot 16 carries the spool's QIDI
+   filament ID and color for the touchscreen, and Valve Oil's
+   `VO_SPOOLMAN_SLOT` makes it the active spool.
 
 Tags are ignored, and QR scanning is off, while printing unless
 `scan_while_printing: True`.
 
 ### Beeps
 
-The printer's speaker beeps after each scan: a short high beep when the tag
-was read, a longer low one when it left the reader too soon or has no
-filament data (or was ignored while printing). `beep: False` turns it off;
-`scan_gcode` / `scan_error_gcode` run a macro instead. `NFC_STATUS` shows
-whether the speaker was found.
-
-Zmod's `M300` does not reach the AD5X speaker, so the plugin drives it with
-Flashforge's `cmd_pwm` directly. On Kiln's own kernel the beep goes through
-Kiln's `ad5x-sound`. On the stock Flashforge kernel Kiln finds no speaker
-and its `M300` is silent; LaneTag for Klipper then uses `cmd_pwm` too, with the
-printer's vendor libraries. Kiln doesn't ship `cmd_pwm`, so this works on
-printers that ran Zmod before (its copy is still in `/data/config/mod_data`),
-and needs the [root part](#kiln-os).
+A speaker beep after each scan: a short high beep when the tag was read, a
+longer low one when it left the reader too soon or has no filament data (or
+was ignored while printing). `beep: False` turns it off; `scan_gcode` /
+`scan_error_gcode` run a macro instead. On Qidi's Valve Oil hardware the
+plugin finds none of the speaker drivers it probes, so beeps are silent
+there: set `scan_gcode` if you want audible feedback.
 
 ### With Spoolman
 
@@ -617,8 +292,7 @@ When Moonraker has a `[spoolman]` section:
 
 * A tag or QR label that names a spool (a Spoolman label or link,
   nfc2klipper `SPOOL:`, OpenSpool `spool_id`) selects that spool.
-* Otherwise the tag's UID is looked up in the spools' `card_uids` field (the
-  same field [zmod_afclite](https://github.com/DIEHARDave/zmod_afclite) uses),
+* Otherwise the tag's UID is looked up in the spools' `card_uids` field,
   in Spoolman's own tag list (Spoolman 0.27 and later) or in nfc2klipper's
   `nfc_id` field.
 * Then, with `spoolman_match_filament: True` (the default), a tag with
@@ -633,46 +307,17 @@ When Moonraker has a `[spoolman]` section:
   tag's UID on it, so the same tag is recognized next time even if it has no
   data of its own.
 
-On **Zmod** with an AFC panel, assigning a Spoolman spool goes through its
-`SET_SPOOL_ID`: Zmod's own panel (Zmod 1.7.5 and later, turned on with
-`SAVE_ZMOD_DATA AFC=1`) or, on older Zmod, the
-[zmod_afclite](https://github.com/DIEHARDave/zmod_afclite) plugin. Each IFS
-lane then tracks its own spool, and Moonraker's active spool follows
-whichever lane is loaded. Zmod's panel does not record tag UIDs, so LaneTag for Klipper
-binds the tag to the spool itself. Without an AFC panel, LaneTag for Klipper writes the color and material itself, saves the spool
-ID per slot in `save_variables`, and sets the active spool when the slot is
-the one loaded.
-
-On **Kiln OS** with **Kiln's spoolman plugin** on (`INSTALL_PLUGIN
-NAME=spoolman ENABLE=1`), the assignment runs `SPOOLMAN_SET_SLOT`: each
-slot keeps its spool, and the spool becomes Moonraker's active spool
-whenever that slot loads. Without it, the spool is made active only when
-its slot is the one loaded at the time.
-
-On **Kiln OS** with **[KILN_AFC](https://github.com/DIEHARDave/afc-kiln)**
-(the full AFC on the IFS), a Spoolman spool goes to the slot's AFC lane with
-`SET_SPOOL_ID`, as on Zmod: AFC keeps the lane's spool, takes its material,
-color and weight from Spoolman, sets Moonraker's active spool when the lane
-loads and writes the lane data; KILN_AFC passes material and color on to
-Kiln. A spool still on another lane is taken off that lane first. A tag
-without a Spoolman spool clears the lane's old spool and sets the slot with
-`IFS_SET_MATERIAL`, which KILN_AFC copies into the lane. Kiln's spoolman
-plugin can stay on: KILN_AFC keeps its slot spools the same as AFC's lanes
-(`sync_spools`), so both set the same active spool. With an older KILN_AFC,
-LaneTag for Klipper says to update it or turn the plugin off. Either way Spoolman
-tracking itself runs through Moonraker's `[spoolman]`.
-
-Two Snapmaker spools assigned from their tags to IFS lanes E2 and E3, in
-zmod_afclite's AFC panel (Zmod's own panel names them lane3 and lane4) in Mainsail. Hovering over a lane's spool shows its
-Spoolman details:
-
-![AFC panel with four IFS lanes; lanes E2 and E3 hold Snapmaker PLA SnapSpeed spools, with a tooltip showing Spoolman spool 14](docs/images/afclite-lanes.png)
+On the qidi platform the assignment writes slot 16 and, through Valve Oil's
+`VO_SPOOLMAN_SLOT`, makes the spool the active one, so Spoolman tracks the
+printer's usage against it. On other Klipper printers the spool becomes
+Moonraker's active spool; with AFC lanes it goes to the lane with
+`SET_SPOOL_ID`, and each lane tracks its own spool.
 
 Without Spoolman, only the tag's material and color are used.
 
-### Lane data for OrcaSlicer and HelixScreen
+### Lane data for OrcaSlicer
 
-Moonraker's `lane_data` (which OrcaSlicer and HelixScreen read) has one
+Moonraker's `lane_data` (which OrcaSlicer reads) has one
 writer per printer, as the
 [lane-status-spec](https://github.com/prestonbrown/lane-status-spec) sets
 out: the module that owns the slots. LaneTag for Klipper is a tag reader, so by default
@@ -681,16 +326,12 @@ alone:
 
 | Printer | Writes `lane_data` | LaneTag for Klipper hands the spool over with |
 |---|---|---|
-| AFC (zmod_afc_full, afc-kiln) | AFC | `SET_SPOOL_ID` |
-| Zmod, no HelixScreen | Zmod's slot mirror | `SET_SPOOL_ID` (AFC panel) or `CHANGE_ZCOLOR` |
-| Zmod + HelixScreen + zmod_afcplus | zmod_afcplus | `SET_SPOOL_ID` (AFC panel) |
-| Kiln OS without AFC | Kiln's `kiln_lanes` | `IFS_SET_MATERIAL` (with the spool's details from Kiln OS v1.0.1), `SPOOLMAN_SET_SLOT` |
-| Zmod + HelixScreen without zmod_afcplus, FLSUN T1 | nobody: LaneTag for Klipper | |
+| Qidi on Valve Oil | LaneTag for Klipper (slot 1) | writes it itself |
+| Other Klipper with AFC | AFC | `SET_SPOOL_ID` |
+| Other Klipper, one toolhead | nobody: LaneTag for Klipper | |
 
-`NFC_STATUS` names the writer. Zmod stores only palette colors, so for a
-tag whose spool is not in Spoolman OrcaSlicer sees the nearest palette
-color there. `lane_data: always` writes the entry after every assignment
-anyway, as FF_NFC 0.3 and older did; `lane_data: off` never does.
+`NFC_STATUS` names the writer. `lane_data: always` writes the entry after
+every assignment anyway; `lane_data: off` never does.
 
 Where LaneTag for Klipper writes the entry, it adds the spool's details to it:
 material, color, Spoolman `spool_id`, name, vendor and nozzle and bed
@@ -698,28 +339,8 @@ temperatures. A Spoolman spool whose filament has an `orca_filament_id`
 extra field (OrcaSlicer's `OF...` id, as spoolman-lane-sync uses it) also
 gives `filament_id`, so OrcaSlicer picks that exact filament preset instead
 of a generic one. Numbers and Bambu `GF` codes there are skipped. The entry
-is found by its `lane` field, so this works with
-the AD5X's `lane1`..`lane4` and the Creator 5's `T0`..`T3` keys alike.
-
-* **Zmod:** other keys in the entry, such as zmod_afcplus's, are kept.
-* **Kiln OS v1.0.1 and newer** (plugin API 1.12): LaneTag for Klipper sends the
-  spool's details with `IFS_SET_MATERIAL` (`SPOOL_ID=`, `VENDOR=`, `NAME=`,
-  `FILAMENT_ID=`, `BED_TEMP=`), Kiln keeps them with the slot and
-  `kiln_lanes` writes them into `lane_data`, so Kiln stays the only writer
-  ([kiln-os#101](https://github.com/djvalic/kiln-os/issues/101)). Every scan
-  sends all five; an empty one clears what the slot's previous spool left.
-  Kiln refuses the whole command when a vendor or name holds `"`, `'`,
-  `\`, `;` or `%`, so LaneTag for Klipper leaves those characters out (a tag's
-  `PLA-CF 15%` arrives as `PLA-CF 15`) and cuts the text at 64 characters.
-  `FILAMENT_ID=` is only sent when it is an OrcaSlicer id Kiln can keep
-  exactly; otherwise it goes empty and Kiln names its own `PKLN*` profile.
-* **Older Kiln OS:** only type, color and temperature reach the slot.
-  Kiln's own record for the slot uses a key that HelixScreen
-  mistakes for one of its own, so HelixScreen would ignore the change and
-  keep showing a color once picked on its screen. With `lane_data: always`,
-  LaneTag for Klipper rewrites the record right after Kiln does, so HelixScreen shows
-  the scanned spool.
-* With KILN_AFC, AFC writes the record and LaneTag for Klipper leaves it alone.
+is found by its `lane` field. Entries written by older installs under other
+names (`ff_nfc`, `zmod_nfc` keys) are taken over in place.
 
 ### Auto pressure advance per filament
 
@@ -958,9 +579,8 @@ LaneTag for Klipper, which treats it exactly like a tag on a USB reader: every f
 is decoded here, the spool is looked up in Spoolman, the slot prompt appears
 on the printer's screen, inserting filament picks the slot, and lane data is
 filled in. The ESP32's web page can also pick the slot, or a reader can be
-fixed to one slot (one reader per IFS slot or toolhead): its scans then go
-straight into that slot, without the prompt. This works the same on Zmod
-and Kiln OS.
+fixed to one slot (one reader per slot or toolhead): its scans then go
+straight into that slot, without the prompt.
 
 Readers talk to LaneTag for Klipper **through Moonraker** (port 7125): LaneTag for Klipper
 registers Klipper endpoints (`lanetag_klipper/scan`, ...) that Moonraker publishes
@@ -985,7 +605,7 @@ configure here: `reader: auto` (the default) finds the bridge, as does
   MIFARE Classic (so Bambu, Creality, Snapmaker and Qidi tags read as usual)
   and Type 4.
 - **Boards**: ESP32-C3, S2, S3 and C6 show up as a USB CDC-ACM port
-  (`/dev/ttyACM0` on Zmod; driven over usbfs on Kiln OS). Classic ESP32
+  (`/dev/ttyACM0`; on kernels without the driver, over usbfs). Classic ESP32
   boards use their CP210x or CH340 chip. The bridge also runs on the Seeed
   XIAO SAMD21 and XIAO RP2350; LaneTag for Klipper does not probe Seeed's USB vendor ID,
   so name the port for those (`device: /dev/ttyACM0`).
@@ -1119,7 +739,7 @@ the Spoolman lookup and the slot prompt.
 
 | Command | |
 |---------|--|
-| `NFC_STATUS` | Reader state, the last tag, enabled formats and keys, and on Kiln OS any problem with the USB root part. |
+| `NFC_STATUS` | Reader state, the last tag, enabled formats and keys. |
 | `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, `T1`, an AFC lane), as `lane_tags lanetag_klipper` asks. |
 | `NFC_CANCEL` | Close the prompt. |
 | `NFC_PROMPT` | Show the prompt for the last tag again. |
@@ -1156,16 +776,12 @@ ACR122U only see NTAGs, so they write OpenSpool.
 
 [`tools/nfc_scan.py`](tools/nfc_scan.py) lists USB devices, reads tags and
 prints what it finds. Stop the plugin from holding the reader first, for
-example with `DISABLE_PLUGIN`, or run it before enabling the plugin:
+example with `NFC_DISABLE`, or run it before enabling the plugin:
 
 ```sh
-# Zmod (AD5X, Creator 5), over SSH
-chroot /usr/data/.mod/.zmod python3 /opt/config/mod_data/plugins/lanetag_klipper/tools/nfc_scan.py --list
-chroot /usr/data/.mod/.zmod python3 /opt/config/mod_data/plugins/lanetag_klipper/tools/nfc_scan.py --raw
-
-# Kiln OS, over SSH as root
-python3 /data/ad5x/plugins/lanetag_klipper/tools/nfc_scan.py --list
-python3 /data/ad5x/plugins/lanetag_klipper/tools/nfc_scan.py --raw
+# over SSH, as the user Klipper runs as
+python3 <clone>/tools/nfc_scan.py --list
+python3 <clone>/tools/nfc_scan.py --raw
 ```
 
 ## Reporting a tag
@@ -1177,24 +793,26 @@ what the spool is. Remove anything private first.
 ## Development
 
 ```sh
-python3 -m unittest discover -s tests
+uv sync
+make check
 ```
 
-The reader tests need a POSIX system (`fcntl`, `termios`): Linux or macOS,
-or WSL on Windows. Keep the code compatible with Python 3.8, which is what
-Klipper runs under on Zmod; Kiln OS runs 3.14. The Pillow camera tests run
-when Pillow is installed.
+The gate runs ruff format and lint over the non-exempt files, basedpyright,
+and pytest. The reader tests need a POSIX system (`fcntl`,
+`termios`): Linux or macOS, or WSL on Windows. Keep the code compatible
+with Python 3.8, the oldest interpreter the tree documents. The Pillow
+camera tests run when Pillow is installed.
 
-Firmware specifics live in `python/lanetag/platforms/`: `zmod.py` and
-`kiln.py` read and set the slots, pick the lane_data writer and the camera
-defaults. Everything else is shared. `lanetag_klipper.py` is the Zmod entry
-point (linked into Klipper's extras by `install.sh`), `extras/lanetag_klipper.py`
-the Kiln OS one (Kiln loads `plugin.json`, `plugin.cfg`, `extras/` and
-`python/`); `klipper/`, `flsun/` and `snapmaker_u1/` hold the others. The
-`ff_nfc.py`, `ff_nfc.cfg`, `flsun/flsun_nfc.py` and `flsun/flsun_nfc.cfg`
-beside them load installs from before v0.12 under the old name, so they can
-move to the new one ([Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120)).
-`python/lanetag/names.py` has the names.
+Firmware specifics live in `python/lanetag/platforms/`: `klipper.py` (the
+generic base) and `qidi.py` (the Valve Oil external spool) read and set the
+slots, pick the lane_data writer and the camera defaults. Everything else
+is shared. `qidi/lanetag_klipper.py` is the qidi entry point (linked into
+the running Klipper's extras by `qidi/reconcile.sh`), `klipper/` holds the
+generic installer's files, and `klipper/ff_nfc.py` loads installs from
+before v0.12 under the old name, so they can move to the new one
+([Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120)).
+`python/lanetag/names.py` has the names, and `UPSTREAM.md` documents which
+files stay byte-identical to upstream for cherry-picks.
 
 The QR tests decode reference codes in `tests/vectors/qr/codes.json`. To
 regenerate them, run `tests/vectors/qr/make_codes.py`, which needs
@@ -1223,9 +841,6 @@ the tests themselves do not.
 * [nfc2klipper](https://github.com/bofh69/nfc2klipper) and
   [klipper-nfc-daemon](https://github.com/DIEHARDave/klipper-nfc-daemon) for
   the Spoolman conventions and the scan-then-pick-a-slot flow.
-* [Kiln OS](https://github.com/djvalic/kiln-os) by djvalic. The USB serial
-  chip setup follows the Linux kernel's `ch341`, `cp210x` and `cdc-acm`
-  drivers.
 
 ## License
 

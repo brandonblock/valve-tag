@@ -1,18 +1,13 @@
-"""What differs between the firmwares LaneTag for Klipper runs on: how slots are read and
+"""What differs between the firmwares this plugin runs on: how slots are read and
 set, lane_data, camera defaults and status checks. Each entry file names
-its platform (lanetag_klipper.py: zmod, extras/lanetag_klipper.py: kiln,
-klipper/lanetag_klipper.py: any other Klipper printer, flsun/lanetag_klipper.py:
-the FLSUN T1, qidi/lanetag_klipper.py: Qidi printers on Valve Oil,
-snapmaker_u1/lanetag_klipper.py: the Snapmaker U1; the ff_nfc.py and
-flsun_nfc.py beside them load installs from before v0.12)."""
-from . import flsun, kiln, klipper, qidi, snapmaker_u1, zmod
+its platform (klipper/lanetag_klipper.py: any other Klipper printer,
+qidi/lanetag_klipper.py: Qidi printers on Valve Oil; the ff_nfc.py files
+beside them load installs from before v0.12)."""
 
-MODULES = {"zmod": zmod, "kiln": kiln, "klipper": klipper, "flsun": flsun,
-           "qidi": qidi, "snapmaker_u1": snapmaker_u1}
-CLASSES = {"zmod": zmod.ZmodPlatform, "kiln": kiln.KilnPlatform,
-           "klipper": klipper.KlipperPlatform, "flsun": flsun.FlsunPlatform,
-           "qidi": qidi.QidiPlatform,
-           "snapmaker_u1": snapmaker_u1.SnapmakerU1Platform}
+from . import klipper, qidi
+
+MODULES = {"klipper": klipper, "qidi": qidi}
+CLASSES = {"klipper": klipper.KlipperPlatform, "qidi": qidi.QidiPlatform}
 
 
 def make_platform(name, core, config):
@@ -24,8 +19,3 @@ def make_platform(name, core, config):
             for option in module.OPTIONS:
                 config.get(option, None)
     return platform
-
-
-def option_default(name, option, fallback):
-    """A platform's own default for a core [lanetag_klipper] option."""
-    return getattr(MODULES[name], "DEFAULTS", {}).get(option, fallback)

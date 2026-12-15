@@ -1,5 +1,6 @@
 """The "klipper" platform (any Klipper printer: one toolhead, or AFC lanes),
-against a minimal fake Klipper. Ported from FLSUN_NFC's T1 tests."""
+against a minimal fake Klipper."""
+
 import os
 import sys
 import unittest
@@ -8,19 +9,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "python"))
 
 from lanetag import klipper_plugin  # noqa: E402
-from lanetag.tag import Tag  # noqa: E402
 from lanetag.platforms import klipper as platform  # noqa: E402
+from lanetag.tag import Tag  # noqa: E402
 
 
 class CommandError(Exception):
     pass
 
 
-class FakeReactor(object):
-    NEVER = 9999999999.
+class FakeReactor:
+    NEVER = 9999999999.0
 
     def monotonic(self):
-        return 100.
+        return 100.0
 
     def register_timer(self, callback, waketime=None):
         return callback
@@ -29,10 +30,10 @@ class FakeReactor(object):
         pass
 
     def register_async_callback(self, callback):
-        callback(100.)
+        callback(100.0)
 
 
-class FakeGcode(object):
+class FakeGcode:
     def __init__(self):
         self.commands, self.raw, self.info, self.scripts = {}, [], [], []
         self.ready_gcode_handlers = self.commands
@@ -52,7 +53,7 @@ class FakeGcode(object):
     run_script_from_command = run_script
 
 
-class FakeWebhooks(object):
+class FakeWebhooks:
     def __init__(self):
         self.calls = []
 
@@ -63,12 +64,12 @@ class FakeWebhooks(object):
         self.calls.append((method, kwargs))
 
 
-class FakeSensor(object):
-    class runout_helper(object):
+class FakeSensor:
+    class runout_helper:
         filament_present = True
 
 
-class FakePrinter(object):
+class FakePrinter:
     command_error = CommandError
 
     def __init__(self, objects):
@@ -88,7 +89,7 @@ class FakePrinter(object):
         self.objects[name] = obj
 
 
-class FakeConfig(object):
+class FakeConfig:
     error = ValueError
 
     def __init__(self, printer, options):
@@ -125,14 +126,17 @@ def text_tag(text, uid=b"\x04\x11\x22\x33\x44\x55\x66"):
     memory[0:7] = uid[:3] + b"\x88" + uid[3:6]
     memory[12:16] = bytes([0xE1, 0x10, 131 * 4 // 8, 0x00])
     data = bytes([0x03, len(record)]) + record + b"\xfe"
-    memory[16:16 + len(data)] = data
+    memory[16 : 16 + len(data)] = data
     return Tag(uid, "iso14443a", "type2", bytes(memory), sak=0x00)
 
 
 def make_plugin(options=None):
     gcode, webhooks = FakeGcode(), FakeWebhooks()
-    objects = {"gcode": gcode, "webhooks": webhooks,
-               "filament_switch_sensor filament_sensor": FakeSensor()}
+    objects = {
+        "gcode": gcode,
+        "webhooks": webhooks,
+        "filament_switch_sensor filament_sensor": FakeSensor(),
+    }
     printer = FakePrinter(objects)
     options = dict({"lane_data": False, "spoolman": False}, **(options or {}))
     plugin = klipper_plugin.load_config(FakeConfig(printer, options), "klipper")
@@ -164,15 +168,19 @@ class KlipperPlatformTest(unittest.TestCase):
         plugin, gcode, webhooks = make_plugin()
         bound = []
 
-        class FakeSpoolman(object):
+        class FakeSpoolman:
             def bind_uid(self, spool, uid, fmt=None):
                 bound.append((spool["id"], uid))
 
         plugin.spoolman = FakeSpoolman()
         plugin._in_background = lambda fn, *args: fn(*args)
         scan = plugin._process(text_tag("PLA:112233"))
-        scan.spool = {"id": 20, "filament": {"material": "PLA", "color_hex": "112233"},
-                      "extra": {}, "tags": []}
+        scan.spool = {
+            "id": 20,
+            "filament": {"material": "PLA", "color_hex": "112233"},
+            "extra": {},
+            "tags": [],
+        }
         plugin._handle_scan(scan)
         self.assertEqual(webhooks.calls, [("spoolman_set_active_spool", {"spool_id": 20})])
         self.assertEqual(bound, [(20, scan.uid)])
@@ -183,8 +191,7 @@ class KlipperPlatformTest(unittest.TestCase):
         plugin._handle_scan(plugin._process(text_tag("PLA:112233")))
         self.assertTrue(plugin.assigned)
         gcode.commands["NFC_CLEAR"](FakeGcmd())
-        self.assertEqual(webhooks.calls[-1],
-                         ("spoolman_set_active_spool", {"spool_id": None}))
+        self.assertEqual(webhooks.calls[-1], ("spoolman_set_active_spool", {"spool_id": None}))
         self.assertFalse(plugin.assigned)
         self.assertEqual(plugin._slots()["slots"][1]["material"], "")
 
@@ -193,11 +200,10 @@ class KlipperPlatformTest(unittest.TestCase):
         sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
         plugin._handle_scan(plugin._process(text_tag("PLA:112233")))
         self.assertTrue(plugin.assigned)
-        self.assertIsNone(plugin.platform.state_event(True))   # filament in: baseline
+        self.assertIsNone(plugin.platform.state_event(True))  # filament in: baseline
         sensor.runout_helper = type("H", (), {"filament_present": False})()
         plugin._lifecycle_check()
-        self.assertEqual(webhooks.calls[-1],
-                         ("spoolman_set_active_spool", {"spool_id": None}))
+        self.assertEqual(webhooks.calls[-1], ("spoolman_set_active_spool", {"spool_id": None}))
         self.assertFalse(plugin.assigned)
         self.assertTrue(any("filament unloaded" in m for m in gcode.info))
 
@@ -205,7 +211,7 @@ class KlipperPlatformTest(unittest.TestCase):
         plugin, _, _ = make_plugin()
         sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
         plugin._handle_scan(plugin._process(text_tag("PLA:112233")))
-        self.assertIsNone(plugin.platform.state_event(True))    # filament still in
+        self.assertIsNone(plugin.platform.state_event(True))  # filament still in
         sensor.runout_helper = type("H", (), {"filament_present": False})()
         self.assertEqual(plugin.platform.state_event(True), "unloaded")
 
@@ -220,20 +226,24 @@ class KlipperPlatformTest(unittest.TestCase):
     def make_afc_plugin(self, current=None, weight_check=True):
         plugin, gcode, webhooks = make_plugin()
 
-        class Lane(object):
+        class Lane:
             def __init__(self, name, prep, spool_id=None):
                 self.name, self.prep_state, self.spool_id = name, prep, spool_id
                 self.material, self.color = "PLA", "#ff0000"
 
-        class Function(object):
+        class Function:
             def get_current_lane(self):
                 return current
 
-        class Afc(object):
+        class Afc:
             pass
+
         afc = Afc()
-        afc.lanes = {"lane1": Lane("lane1", True), "lane2": Lane("lane2", False, 20),
-                     "lane3": Lane("lane3", False)}
+        afc.lanes = {
+            "lane1": Lane("lane1", True),
+            "lane2": Lane("lane2", False, 20),
+            "lane3": Lane("lane3", False),
+        }
         afc.function = Function()
         afc.disable_weight_check = not weight_check
         plugin.printer.objects["AFC"] = afc
@@ -243,8 +253,13 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def spool_scan(self, plugin, spool_id=20, weight=500):
         scan = plugin._process(text_tag("PLA:112233"))
-        scan.spool = {"id": spool_id, "remaining_weight": weight, "extra": {}, "tags": [],
-                      "filament": {"material": "PLA", "color_hex": "112233"}}
+        scan.spool = {
+            "id": spool_id,
+            "remaining_weight": weight,
+            "extra": {},
+            "tags": [],
+            "filament": {"material": "PLA", "color_hex": "112233"},
+        }
         return scan
 
     def test_afc_lanes_are_the_slots(self):
@@ -267,22 +282,25 @@ class KlipperPlatformTest(unittest.TestCase):
         plugin.pending = self.spool_scan(plugin)
         plugin._assign(plugin.pending, 3, gcode.respond_info, gcode.run_script)
         # Spool 20 was on lane2: AFC refuses it on two lanes, so it leaves there.
-        self.assertEqual(gcode.scripts, ["SET_SPOOL_ID LANE=lane2 SPOOL_ID=",
-                                         "SET_SPOOL_ID LANE=lane3 SPOOL_ID=20"])
+        self.assertEqual(
+            gcode.scripts,
+            ["SET_SPOOL_ID LANE=lane2 SPOOL_ID=", "SET_SPOOL_ID LANE=lane3 SPOOL_ID=20"],
+        )
         # AFC sets the active spool and lane_data, not lanetag-nfc.
         self.assertEqual((webhooks.calls, written), ([], []))
         self.assertIn("Lane lane3 is now", gcode.info[-1])
 
     def test_afc_refused_spool_is_reported(self):
         plugin, gcode, _, afc, _ = self.make_afc_plugin()
-        plugin._assign(self.spool_scan(plugin, spool_id=33), 1, gcode.respond_info,
-                       gcode.run_script)
-        plugin.platform._check_spools(200.)
+        plugin._assign(
+            self.spool_scan(plugin, spool_id=33), 1, gcode.respond_info, gcode.run_script
+        )
+        plugin.platform._check_spools(200.0)
         self.assertIn("AFC did not take Spoolman spool 33", gcode.info[-1])
         afc.lanes["lane1"].spool_id = 33
         plugin.platform._check_later("lane1", 33, "Lane lane1")
         gcode.info.clear()
-        plugin.platform._check_spools(200.)
+        plugin.platform._check_spools(200.0)
         self.assertEqual(gcode.info, [])
 
     def test_afc_empty_spool_is_left_out(self):
@@ -293,11 +311,17 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def test_afc_tag_without_spool_sets_material_and_color(self):
         plugin, gcode, webhooks, _, written = self.make_afc_plugin()
-        plugin._assign(plugin._process(text_tag("PETG:00FF00")), 2, gcode.respond_info,
-                       gcode.run_script)
-        self.assertEqual(gcode.scripts, ["SET_SPOOL_ID LANE=lane2 SPOOL_ID=",
-                                         "SET_MATERIAL LANE=lane2 MATERIAL=PETG",
-                                         "SET_COLOR LANE=lane2 COLOR=00FF00"])
+        plugin._assign(
+            plugin._process(text_tag("PETG:00FF00")), 2, gcode.respond_info, gcode.run_script
+        )
+        self.assertEqual(
+            gcode.scripts,
+            [
+                "SET_SPOOL_ID LANE=lane2 SPOOL_ID=",
+                "SET_MATERIAL LANE=lane2 MATERIAL=PETG",
+                "SET_COLOR LANE=lane2 COLOR=00FF00",
+            ],
+        )
         self.assertEqual((webhooks.calls, written), ([], []))
 
     def test_afc_material_is_one_word(self):
@@ -319,11 +343,11 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def test_lane_tags_registered(self):
         plugin, _, _ = make_plugin()
-        status = plugin.printer.lookup_object("lane_tags lanetag_klipper").get_status(0.)
+        status = plugin.printer.lookup_object("lane_tags lanetag_klipper").get_status(0.0)
         self.assertEqual(status["tags"]["pending"], None)
 
 
-class FakeGcmd(object):
+class FakeGcmd:
     def __init__(self, **params):
         self.params = dict((k, str(v)) for k, v in params.items())
 

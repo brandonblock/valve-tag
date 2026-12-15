@@ -1,11 +1,11 @@
 #!/bin/bash
 # LaneTag for Klipper (lanetag-klipper) installer for Qidi printers on
 # Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16 of the
-# QIDI Box, via the "qidi" platform. Zmod, Kiln OS, the generic klipper
-# path and the Snapmaker U1 have their own installers; see README.md.
+# QIDI Box, via the "qidi" platform. This is the only installer in the
+# tree; see README.md.
 #
-#   cd ~ && git clone https://github.com/DIEHARDave/lanetag-klipper.git
-#   ~/lanetag-klipper/qidi/install.sh
+#   git clone <your valve-tag checkout>
+#   <clone>/qidi/install.sh
 #
 # Run it as the user Klipper runs as (not root); sudo is used for the udev
 # rule, the group and the services. Running it again is safe: every step is

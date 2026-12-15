@@ -26,17 +26,21 @@ mechanical rewrite, are recorded in this file's ledger below.
 ## The frozen ratchet
 
 Upstream-derived files stay byte-identical to upstream so a pick touching
-them applies verbatim. The frozen set is enumerated in `pyproject.toml`
+them applies verbatim. The exempt set is enumerated in `pyproject.toml`
 (`[tool.ruff] extend-exclude`, mirrored under `[tool.basedpyright]
-exclude`); format, lint and type checks skip exactly those files.
+exclude`); format, lint and type checks skip exactly those files. A file
+leaves the exempt set only when we deliberately bring it fully clean under
+format + lint + types (the ratchet: refactor it and own it whole).
 
-The rule: refactoring a function inside a frozen file unfreezes the whole
-file. Remove it from both exclusion lists, bring it fully clean under
-format + lint + types, and add a line to the ledger below. From that point
-upstream picks touching the file adapt through the rewrite map instead of
-applying verbatim, which is the accepted cost of ownership.
+Between those states sits a third: a small deliberate divergence in an
+exempt file (this happened at the strip: `klipper_plugin.py`'s default
+platform name). The file stays exempt from the style gate, the divergence
+is recorded in the ledger below, and cherry-pick classification does not
+trust the list: `tools/upstream-pick` compares git blobs against upstream
+to decide whether a pick applies verbatim, so drift is detected
+mechanically rather than assumed away.
 
-Deleting a frozen file (the vendor-platform strip) needs no unfreeze step.
+Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
 
 ## Ledger
 
@@ -45,3 +49,11 @@ Deleting a frozen file (the vendor-platform strip) needs no unfreeze step.
   strip series deletes or replaces anyway, upstream has no reason to touch
   them again, and excluding them by basename would have shadowed our own
   `qidi/lanetag_klipper.py` from every check.
+- 2026-12-14 (vendor strip): registry rewrote to klipper+qidi only
+  (`platforms/__init__.py`), package docstring to the qidi scope
+  (`python/lanetag/__init__.py`), the default platform name changed from
+  the now-deleted "zmod" to "klipper" (`klipper_plugin.py`, two lines; the
+  file stays style-exempt and diverged), README trimmed of the five vendor
+  install sections, and the seven trim test files re-homed off the deleted
+  platforms (plugin/lane_tags/remote/pa_setup/pressure_advance/rename
+  suites trimmed or retargeted to the klipper platform).

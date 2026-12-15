@@ -25,6 +25,7 @@ USB readers: the reader search never probes a Klipper MCU (USB ID
 1d50:614e) or a port named by an [mcu] serial: option, and only probes the
 USB serial chips readers use (readers/detect.py)."""
 
+import contextlib
 import glob
 import json
 import logging
@@ -54,32 +55,40 @@ ACTIVE_SPOOL_TIMEOUT = 5.0
 LOGGER = logging.getLogger(__name__)
 
 
-def migrate_files(plugin_dir, entry, extras_dirs, config_dir, old, cfg_old=None,
-                  cfg_new=None, cfg_source=None, user_old=None, user_new=None):
-    """Moves an install made by klipper/install.sh (or flsun/, snapmaker_u1/)
-    from the old names: the module link in each extras folder
-    (<entry>/lanetag_klipper.py in place of <old>.py), the config link
-    cfg_old -> cfg_new (to cfg_source in the clone), [include cfg_old] and
-    [old] in the config folder's .cfg files, and user files named
-    user_old* -> user_new*. The new links come first: a failure there
-    leaves the config alone. Returns rename.result."""
+def migrate_files(
+    plugin_dir, entry, extras_dirs, config_dir, old, cfg_old=None, cfg_new=None, cfg_source=None
+):
+    """Moves an install made by klipper/install.sh from the old names: the
+    module link in each extras folder (<entry>/lanetag_klipper.py in place
+    of <old>.py), the config link cfg_old -> cfg_new (to cfg_source in the
+    clone), [include cfg_old] and [old] in the config folder's .cfg files.
+    The new links come first: a failure there leaves the config alone.
+    Returns rename.result."""
     changed = []
     module = os.path.join(plugin_dir, entry, NAME + ".py")
-    extras_dirs = [d for d in dict.fromkeys(os.path.realpath(d) for d in extras_dirs if d)
-                   if os.path.isdir(d)]
+    extras_dirs = [
+        d for d in dict.fromkeys(os.path.realpath(d) for d in extras_dirs if d) if os.path.isdir(d)
+    ]
     for extras in extras_dirs:
         if rename.link(module, os.path.join(extras, NAME + ".py")):
             changed.append(os.path.join(extras, NAME + ".py"))
         klipper = os.path.dirname(os.path.dirname(extras))
         if os.path.isdir(os.path.join(klipper, ".git", "info")):
             # Keeps Moonraker from calling Klipper's checkout dirty.
-            rename.add_line(os.path.join(klipper, ".git", "info", "exclude"),
-                            "klippy/extras/%s.py" % NAME)
+            rename.add_line(
+                os.path.join(klipper, ".git", "info", "exclude"), f"klippy/extras/{NAME}.py"
+            )
     old_link = os.path.join(config_dir, cfg_old) if cfg_old else None
-    if old_link and os.path.islink(old_link) and cfg_source:
-        if rename.link(os.path.join(plugin_dir, cfg_source), os.path.join(config_dir, cfg_new),
-                       (plugin_dir,)):
-            changed.append(cfg_new)
+    if (
+        old_link
+        and os.path.islink(old_link)
+        and cfg_source
+        and cfg_new
+        and rename.link(
+            os.path.join(plugin_dir, cfg_source), os.path.join(config_dir, cfg_new), (plugin_dir,)
+        )
+    ):
+        changed.append(cfg_new)
 
     def change(text):
         count = 0
@@ -88,17 +97,10 @@ def migrate_files(plugin_dir, entry, extras_dirs, config_dir, old, cfg_old=None,
             count += n
         text, n = rename.rename_sections(text, old)
         return text, count + n
+
     for path in sorted(glob.glob(os.path.join(config_dir, "*.cfg"))):
         if not os.path.islink(path) and rename.rewrite_file(path, change):
             changed.append(path)
-    if user_old:
-        for path in sorted(glob.glob(os.path.join(config_dir, user_old + "*.cfg"))):
-            if os.path.islink(path):
-                continue
-            target = os.path.join(config_dir, user_new + os.path.basename(path)[len(user_old):])
-            if not os.path.exists(target):
-                os.rename(path, target)
-                changed.append(target)
     if old_link and rename.unlink_into(old_link, (plugin_dir,)):
         changed.append(old_link)
     for extras in extras_dirs:
@@ -125,7 +127,7 @@ def afc_material(material):
     return text[:32] or None
 
 
-class KlipperPlatform(object):
+class KlipperPlatform:
     name = "klipper"
     lane_data_class = LaneData
     qr_url = QR_URL
@@ -139,9 +141,9 @@ class KlipperPlatform(object):
         self.sensor = None
         self.current = {"material": "", "color": ""}
         self._presence = None
-        self._checks = []            # (lane name, spool ID, label) given to AFC
+        self._checks = []  # (lane name, spool ID, label) given to AFC
         self._check_timer = None
-        self._active_spool = None    # Moonraker's active spool, as last read
+        self._active_spool = None  # Moonraker's active spool, as last read
         self._spool_timer = None
         self._spool_reading = False
 
@@ -158,8 +160,7 @@ class KlipperPlatform(object):
             self._spool_timer = None
 
     def ready(self):
-        self.sensor = self.printer.lookup_object(
-            "filament_switch_sensor %s" % self.sensor_name, None)
+        self.sensor = self.printer.lookup_object(f"filament_switch_sensor {self.sensor_name}", None)
 
     # --- pressure advance --------------------------------------------------
 
@@ -167,14 +168,13 @@ class KlipperPlatform(object):
         """klippy:ready and NFC_PA_SETUP: read Moonraker's active spool while pa_override is on."""
         if recorder.override and self._spool_timer is None:
             reactor = self.core.reactor
-            self._spool_timer = reactor.register_timer(self._poll_active_spool,
-                                                       reactor.monotonic())
+            self._spool_timer = reactor.register_timer(self._poll_active_spool, reactor.monotonic())
 
     def pa_heads(self):
         return [0]
 
     def pa_auto_value(self, head):
-        return None             # nothing measures pressure advance here
+        return None  # nothing measures pressure advance here
 
     def pa_head_spool(self, head):
         """T0's spool: AFC's loaded lane's spool, else Moonraker's active spool."""
@@ -183,10 +183,8 @@ class KlipperPlatform(object):
         afc = self.afc()
         if afc is not None:
             lane = None
-            try:
+            with contextlib.suppress(Exception):
                 lane = self.afc_lane_named(afc.function.get_current_lane())
-            except Exception:
-                pass
             try:
                 spool = int(getattr(lane, "spool_id", None) or 0)
             except (TypeError, ValueError):
@@ -207,6 +205,7 @@ class KlipperPlatform(object):
                     self.core._post(self._active_spool_read, False, None)
                 else:
                     self.core._post(self._active_spool_read, True, spool)
+
             thread = threading.Thread(target=run, name="lanetag_klipper active spool")
             thread.daemon = True
             thread.start()
@@ -251,8 +250,14 @@ class KlipperPlatform(object):
             current = function.get_current_lane() if function is not None else None
         except Exception:
             current = None
-        info = {"toolchanger": False, "current": 0, "valid_types": [], "palette": [],
-                "presence": True, "slots": {}}
+        info = {
+            "toolchanger": False,
+            "current": 0,
+            "valid_types": [],
+            "palette": [],
+            "presence": True,
+            "slots": {},
+        }
         for n, lane in enumerate(lanes, 1):
             if lane.name == current:
                 info["current"] = n
@@ -276,13 +281,14 @@ class KlipperPlatform(object):
 
     def _check_spools(self, eventtime):
         checks, self._checks = self._checks, []
-        lanes = dict((l.name, l) for l in self.afc_lanes())
+        lanes = dict((lane.name, lane) for lane in self.afc_lanes())
         for lane_name, spool_id, label in checks:
             lane = lanes.get(lane_name)
             if lane is not None and getattr(lane, "spool_id", None) != spool_id:
                 self.core.gcode.respond_info(
-                    "NFC: AFC did not take Spoolman spool %d for %s; klippy.log has"
-                    " AFC's reason" % (spool_id, label))
+                    f"NFC: AFC did not take Spoolman spool {spool_id} for {label};"
+                    " klippy.log has AFC's reason"
+                )
         return self.core.reactor.NEVER
 
     def _afc_assign(self, scan, lane, label, respond, run_gcode):
@@ -290,37 +296,44 @@ class KlipperPlatform(object):
         spool = scan.spool
         if spool is not None:
             weight = spool.get("remaining_weight", 1)
-            if (not getattr(self.afc(), "disable_weight_check", False)
-                    and (weight is None or weight <= 0)):
+            if not getattr(self.afc(), "disable_weight_check", False) and (
+                weight is None or weight <= 0
+            ):
                 # AFC refuses it and clears the lane: leave the lane alone.
-                respond("NFC: Spoolman spool %d (%s) has no filament left, which AFC refuses;"
-                        " %s is left as it was. Set the spool's remaining weight in Spoolman"
-                        " and scan it again." % (spool["id"], scan.title(), label))
+                respond(
+                    f"NFC: Spoolman spool {spool['id']} ({scan.title()}) has no filament"
+                    f" left, which AFC refuses; {label} is left as it was. Set the"
+                    " spool's remaining weight in Spoolman and scan it again."
+                )
                 return
             for other in self.afc_lanes():
                 if other is not lane and getattr(other, "spool_id", None) == spool["id"]:
                     # AFC refuses a spool that is still on another lane: it
                     # was moved, so that lane loses it.
-                    run_gcode("SET_SPOOL_ID LANE=%s SPOOL_ID=" % other.name)
-                    respond("NFC: spool %d left %s" % (spool["id"], other.name))
-            run_gcode("SET_SPOOL_ID LANE=%s SPOOL_ID=%d" % (lane.name, spool["id"]))
+                    run_gcode(f"SET_SPOOL_ID LANE={other.name} SPOOL_ID=")
+                    respond(f"NFC: spool {int(spool['id'])} left {other.name}")
+            run_gcode(f"SET_SPOOL_ID LANE={lane.name} SPOOL_ID={int(spool['id'])}")
             self._check_later(lane.name, spool["id"], label)
-            if core.bind_card_uid and scan.uid and core.spoolman is not None \
-                    and not is_bound(spool, scan.uid):
+            if (
+                core.bind_card_uid
+                and scan.uid
+                and core.spoolman is not None
+                and not is_bound(spool, scan.uid)
+            ):
                 core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
-            respond("NFC: %s is now %s (Spoolman spool %d)" % (label, scan.title(), spool["id"]))
+            respond(f"NFC: {label} is now {scan.title()} (Spoolman spool {int(spool['id'])})")
             return
         if getattr(lane, "spool_id", None) is not None:
             # A tag without a Spoolman spool: the lane's old spool goes.
-            run_gcode("SET_SPOOL_ID LANE=%s SPOOL_ID=" % lane.name)
+            run_gcode(f"SET_SPOOL_ID LANE={lane.name} SPOOL_ID=")
         material = afc_material(scan.material())
         color = normalize_color(scan.color())
         if material:
-            run_gcode("SET_MATERIAL LANE=%s MATERIAL=%s" % (lane.name, material))
+            run_gcode(f"SET_MATERIAL LANE={lane.name} MATERIAL={material}")
         if color:
-            run_gcode("SET_COLOR LANE=%s COLOR=%s" % (lane.name, color))
+            run_gcode(f"SET_COLOR LANE={lane.name} COLOR={color}")
         what = " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
-        respond("NFC: %s is now %s (not in Spoolman)" % (label, what))
+        respond(f"NFC: {label} is now {what} (not in Spoolman)")
 
     # --- one toolhead ------------------------------------------------------
 
@@ -332,16 +345,25 @@ class KlipperPlatform(object):
         lanes = self.afc_lanes()
         if lanes:
             return self._afc_slots(lanes)
-        return {"toolchanger": False, "current": 1, "valid_types": [], "palette": [],
-                "presence": False,
-                "slots": {1: {"material": self.current["material"],
-                              "color": self.current["color"],
-                              "loaded": self._loaded()}}}
+        return {
+            "toolchanger": False,
+            "current": 1,
+            "valid_types": [],
+            "palette": [],
+            "presence": False,
+            "slots": {
+                1: {
+                    "material": self.current["material"],
+                    "color": self.current["color"],
+                    "loaded": self._loaded(),
+                }
+            },
+        }
 
     def slot_label(self, slots, n):
         lane = self.afc_lane(n)
         if lane is not None:
-            return "Lane %s" % lane.name
+            return f"Lane {lane.name}"
         return "The toolhead"
 
     def slot_word(self, slots):
@@ -361,20 +383,25 @@ class KlipperPlatform(object):
         if spool is not None:
             core._set_active_spool(spool["id"])
             self._active_spool = spool["id"]
-            if core.bind_card_uid and scan.uid and core.spoolman is not None \
-                    and not is_bound(spool, scan.uid):
+            if (
+                core.bind_card_uid
+                and scan.uid
+                and core.spoolman is not None
+                and not is_bound(spool, scan.uid)
+            ):
                 core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
-            respond("NFC: %s now has %s (Spoolman spool %d, now the active spool)"
-                    % (label, scan.title(), spool["id"]))
+            respond(
+                f"NFC: {label} now has {scan.title()}"
+                f" (Spoolman spool {spool['id']}, now the active spool)"
+            )
             return
         text = " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
         if self.clear_active_spool:
             core._set_active_spool(None)
             self._active_spool = None
-            respond("NFC: %s now has %s; not in Spoolman, so no spool is active"
-                    % (label, text))
+            respond(f"NFC: {label} now has {text}; not in Spoolman, so no spool is active")
         else:
-            respond("NFC: %s now has %s (not in Spoolman)" % (label, text))
+            respond(f"NFC: {label} now has {text} (not in Spoolman)")
 
     def lane_data_producer(self):
         """AFC writes lane_data for its lanes; with one toolhead nothing
@@ -385,20 +412,27 @@ class KlipperPlatform(object):
     migrate_entry = "klipper"
     migrate_old = "ff_nfc"
     migrate_cfg = ("ff_nfc.cfg", NAME + ".cfg", NAME + ".cfg")
-    migrate_user = (None, None)
 
     def migrate_extras(self):
         return [rename.running_extras_dir()]
 
     def migrate_name(self):
         from ..klipper_plugin import PLUGIN_DIR
+
         config_file = self.printer.get_start_args().get("config_file")
         if not config_file:
             return None
         cfg_old, cfg_new, cfg_source = self.migrate_cfg
-        return migrate_files(PLUGIN_DIR, self.migrate_entry, self.migrate_extras(),
-                             os.path.dirname(os.path.abspath(config_file)), self.migrate_old,
-                             cfg_old, cfg_new, cfg_source, *self.migrate_user)
+        return migrate_files(
+            PLUGIN_DIR,
+            self.migrate_entry,
+            self.migrate_extras(),
+            os.path.dirname(os.path.abspath(config_file)),
+            self.migrate_old,
+            cfg_old,
+            cfg_new,
+            cfg_source,
+        )
 
     def state_event(self, assigned):
         """A lifecycle event for an assigned printer while idle, or None:
@@ -416,15 +450,15 @@ class KlipperPlatform(object):
         self.current = {"material": "", "color": ""}
         self.core._set_active_spool(None)
         self._active_spool = None
-        respond("NFC: %s de-registered; no spool is active" % label)
+        respond(f"NFC: {label} de-registered; no spool is active")
 
     def status_lines(self):
         lanes = self.afc_lanes()
         if lanes:
-            return ["AFC lanes: %s" % ", ".join(l.name for l in lanes)]
+            return [f"AFC lanes: {', '.join(lane.name for lane in lanes)}"]
         if self.sensor is None:
             return []
-        return ["Filament sensor: %s" % ("filament present" if self._loaded() else "empty")]
+        return [f"Filament sensor: {'filament present' if self._loaded() else 'empty'}"]
 
     def qr_args(self):
         return []

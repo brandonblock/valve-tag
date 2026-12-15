@@ -1,9 +1,8 @@
-"""LaneTag for Klipper: NFC/RFID filament tags for Flashforge printers on Zmod (AD5X,
-Creator 5 Pro) and Kiln OS (AD5X).
+"""NFC/RFID filament tags on Qidi printers running Valve Oil: scan a
+spool's tag, write slot 16, and bind the Spoolman spool.
 
 Everything in this package uses only the Python standard library and stays
-compatible with Python 3.8, the interpreter Klipper runs under on Zmod
-(Kiln OS runs 3.14). Readers are reached through termios (USB-serial
+compatible with Python 3.8. Readers are reached through termios (USB-serial
 bridges) and raw usbfs ioctls (CCID readers, and serial chips without a
 kernel driver), so no pyserial, libusb, pcscd or pyscard is needed.
 Firmware specifics live in platforms/.

@@ -12,12 +12,13 @@ Reads ask for one packet at a time: usbfs drops what a bulk transfer had
 received when it times out, and a transfer for one packet completes as
 soon as that packet arrives."""
 
+import contextlib
 import os
 import struct
 import time
 
-from .serial_port import SerialError
 from . import usbfs
+from .serial_port import SerialError
 
 PREFIX = "usb:"
 
@@ -26,31 +27,31 @@ CLASS_CDC_DATA = 0x0A
 CLASS_VENDOR = 0xFF
 
 # CH340/CH341 (Linux drivers/usb/serial/ch341.c)
-CH341_VIDS = {0x1a86, 0x4348}
+CH341_VIDS = {0x1A86, 0x4348}
 CH341_REQ_READ_VERSION = 0x5F
 CH341_REQ_WRITE_REG = 0x9A
 CH341_REQ_SERIAL_INIT = 0xA1
 CH341_REQ_MODEM_CTRL = 0xA4
 CH341_REG_DIVISOR_PRESCALER = 0x1312
 CH341_REG_LCR2_LCR = 0x2518
-CH341_LCR_8N1 = 0x80 | 0x40 | 0x03     # RX and TX on, 8 data bits
+CH341_LCR_8N1 = 0x80 | 0x40 | 0x03  # RX and TX on, 8 data bits
 CH341_CLKRATE = 48000000
 
 # CP210x (Linux drivers/usb/serial/cp210x.c, Silicon Labs AN571)
-CP210X_VIDS = {0x10c4}
+CP210X_VIDS = {0x10C4}
 CP210X_IFC_ENABLE = 0x00
 CP210X_SET_LINE_CTL = 0x03
 CP210X_SET_MHS = 0x07
 CP210X_PURGE = 0x12
 CP210X_SET_BAUDRATE = 0x1E
 CP210X_LINE_8N1 = 0x0800
-CP210X_MHS_LOW = 0x0300                 # DTR and RTS: change both, to low
+CP210X_MHS_LOW = 0x0300  # DTR and RTS: change both, to low
 
 # CDC-ACM
 ACM_SET_LINE_CODING = 0x20
 ACM_SET_CONTROL_LINE_STATE = 0x22
 
-VENDOR_OUT = 0x40       # vendor request to the device
+VENDOR_OUT = 0x40  # vendor request to the device
 VENDOR_IN = 0xC0
 VENDOR_IFACE_OUT = 0x41  # vendor request to an interface (CP210x)
 CLASS_IFACE_OUT = 0x21
@@ -65,7 +66,7 @@ def _bound(device, number):
     except OSError:
         return False
     for entry in entries:
-        if entry.startswith(name + ":") and entry.endswith(".%d" % number):
+        if entry.startswith(name + ":") and entry.endswith(f".{int(number)}"):
             return os.path.exists(os.path.join(device.sysfs_path, entry, "driver"))
     return False
 
@@ -73,12 +74,16 @@ def _bound(device, number):
 def chip_of(device):
     """("ch341" | "cp210x" | "acm", data interface) or None."""
     for iface in device.interfaces:
-        if iface.cls == CLASS_CDC_DATA and iface.endpoint("Bulk", True) \
-                and iface.endpoint("Bulk", False):
+        if (
+            iface.cls == CLASS_CDC_DATA
+            and iface.endpoint("Bulk", True)
+            and iface.endpoint("Bulk", False)
+        ):
             return "acm", iface
     for iface in device.interfaces:
-        if iface.cls != CLASS_VENDOR or not (iface.endpoint("Bulk", True)
-                                             and iface.endpoint("Bulk", False)):
+        if iface.cls != CLASS_VENDOR or not (
+            iface.endpoint("Bulk", True) and iface.endpoint("Bulk", False)
+        ):
             continue
         if device.vid in CH341_VIDS:
             return "ch341", iface
@@ -106,14 +111,13 @@ def usb_ports():
         found = chip_of(device)
         if found is None or _bound(device, found[1].number):
             continue
-        ports.append((port_name(device), "%04x" % device.vid, "%04x" % device.pid,
-                      device.product))
+        ports.append((port_name(device), f"{device.vid:04x}", f"{device.pid:04x}", device.product))
     return ports
 
 
 def find_device(path):
     """The device for usb:<sysfs name> or usb:<vid>:<pid>."""
-    want = path[len(PREFIX):].lower()
+    want = path[len(PREFIX) :].lower()
     for device in usbfs.list_devices():
         if os.path.basename(device.sysfs_path).lower() == want or device.ident == want:
             return device
@@ -123,6 +127,7 @@ def find_device(path):
 def ch341_divisor(baud):
     """Prescaler/divisor register value, as ch341_get_divisor() computes it
     (0xCC03 for 115200)."""
+
     def clk_div(ps, fact):
         return 1 << (12 - 3 * ps - fact)
 
@@ -132,7 +137,7 @@ def ch341_divisor(baud):
         if baud > min_rates[ps]:
             break
     else:
-        raise SerialError("unsupported baud rate %d" % baud)
+        raise SerialError(f"unsupported baud rate {int(baud)}")
     fact = 1
     div_clk = clk_div(ps, fact)
     div = CH341_CLKRATE // (div_clk * baud)
@@ -141,10 +146,11 @@ def ch341_divisor(baud):
         div_clk *= 2
         fact = 0
     if div < 2:
-        raise SerialError("unsupported baud rate %d" % baud)
+        raise SerialError(f"unsupported baud rate {int(baud)}")
     # The next divisor when its rate is closer.
-    if (16 * CH341_CLKRATE // (div_clk * div) - 16 * baud
-            >= 16 * baud - 16 * CH341_CLKRATE // (div_clk * (div + 1))):
+    if 16 * CH341_CLKRATE // (div_clk * div) - 16 * baud >= 16 * baud - 16 * CH341_CLKRATE // (
+        div_clk * (div + 1)
+    ):
         div += 1
     if fact == 1 and div % 2 == 0:
         div //= 2
@@ -152,7 +158,7 @@ def ch341_divisor(baud):
     return (0x100 - div) << 8 | fact << 2 | ps
 
 
-class UsbSerialPort(object):
+class UsbSerialPort:
     def __init__(self, path, baud=115200):
         self.path = path
         self.baud = baud
@@ -167,20 +173,20 @@ class UsbSerialPort(object):
     def open(self):
         device = find_device(self.path)
         if device is None:
-            raise SerialError("%s: no such USB device" % self.path)
+            raise SerialError(f"{self.path}: no such USB device")
         found = chip_of(device)
         if found is None:
-            raise SerialError("%s: %s is not a known USB serial chip"
-                              % (self.path, device.describe()))
+            raise SerialError(f"{self.path}: {device.describe()} is not a known USB serial chip")
         self.chip, self.iface = found
         handle = usbfs.UsbHandle(device)
         try:
             handle.open()
         except usbfs.UsbError as exc:
             if "ermission" in str(exc):
-                raise SerialError("%s: no access to %s (Kiln OS: ENABLE_PLUGIN NAME=lanetag_klipper ROOT=1)"
-                                  % (self.path, device.node))
-            raise SerialError("%s: %s" % (self.path, exc))
+                raise SerialError(
+                    f"{self.path}: no access to {device.node} (add the user to the reader's group)"
+                ) from exc
+            raise SerialError(f"{self.path}: {exc}") from exc
         self.handle = handle
         try:
             if self.chip == "acm":
@@ -195,7 +201,7 @@ class UsbSerialPort(object):
             getattr(self, "_setup_" + self.chip)(device)
         except (usbfs.UsbError, SerialError) as exc:
             self.close()
-            raise SerialError("%s: %s" % (self.path, exc))
+            raise SerialError(f"{self.path}: {exc}") from exc
         self._buffer = b""
 
     # DTR and RTS stay low, as SerialPort keeps them: some PN532 boards
@@ -208,18 +214,19 @@ class UsbSerialPort(object):
         # Newer chips hold data back until a full packet without bit 7.
         if version and version[0] > 0x27:
             value |= 0x80
-        self.handle.control(VENDOR_OUT, CH341_REQ_WRITE_REG,
-                            CH341_REG_DIVISOR_PRESCALER, value, b"")
-        self.handle.control(VENDOR_OUT, CH341_REQ_WRITE_REG,
-                            CH341_REG_LCR2_LCR, CH341_LCR_8N1, b"")
+        self.handle.control(
+            VENDOR_OUT, CH341_REQ_WRITE_REG, CH341_REG_DIVISOR_PRESCALER, value, b""
+        )
+        self.handle.control(VENDOR_OUT, CH341_REQ_WRITE_REG, CH341_REG_LCR2_LCR, CH341_LCR_8N1, b"")
         # Modem lines are active low: 0xFF is DTR and RTS off.
         self.handle.control(VENDOR_OUT, CH341_REQ_MODEM_CTRL, 0xFF, 0, b"")
 
     def _setup_cp210x(self, device):
         n = self.iface.number
         self.handle.control(VENDOR_IFACE_OUT, CP210X_IFC_ENABLE, 1, n, b"")
-        self.handle.control(VENDOR_IFACE_OUT, CP210X_SET_BAUDRATE, 0, n,
-                            struct.pack("<I", self.baud))
+        self.handle.control(
+            VENDOR_IFACE_OUT, CP210X_SET_BAUDRATE, 0, n, struct.pack("<I", self.baud)
+        )
         self.handle.control(VENDOR_IFACE_OUT, CP210X_SET_LINE_CTL, CP210X_LINE_8N1, n, b"")
         self.handle.control(VENDOR_IFACE_OUT, CP210X_SET_MHS, CP210X_MHS_LOW, n, b"")
 
@@ -228,8 +235,9 @@ class UsbSerialPort(object):
         n = comm.number if comm is not None else self.iface.number
         # Native USB serial ignores these; USB-UART chips (CH9102) need them.
         try:
-            self.handle.control(CLASS_IFACE_OUT, ACM_SET_LINE_CODING, 0, n,
-                                struct.pack("<IBBB", self.baud, 0, 0, 8))
+            self.handle.control(
+                CLASS_IFACE_OUT, ACM_SET_LINE_CODING, 0, n, struct.pack("<IBBB", self.baud, 0, 0, 8)
+            )
             self.handle.control(CLASS_IFACE_OUT, ACM_SET_CONTROL_LINE_STATE, 0, n, b"")
         except usbfs.UsbError:
             pass
@@ -237,20 +245,20 @@ class UsbSerialPort(object):
     def close(self):
         if self.handle is not None:
             if self.chip == "cp210x" and self.iface is not None:
-                try:
-                    self.handle.control(VENDOR_IFACE_OUT, CP210X_IFC_ENABLE, 0,
-                                        self.iface.number, b"")
-                except usbfs.UsbError:
-                    pass
+                with contextlib.suppress(usbfs.UsbError):
+                    self.handle.control(
+                        VENDOR_IFACE_OUT, CP210X_IFC_ENABLE, 0, self.iface.number, b""
+                    )
             self.handle.close()
             self.handle = None
         self._buffer = b""
 
     def _error(self, exc):
-        if isinstance(exc, usbfs.UsbError) and ("No such device" in str(exc)
-                                                or "o such file" in str(exc)):
-            return SerialError("%s: device disconnected" % self.path)
-        return SerialError("%s: %s" % (self.path, exc))
+        if isinstance(exc, usbfs.UsbError) and (
+            "No such device" in str(exc) or "o such file" in str(exc)
+        ):
+            return SerialError(f"{self.path}: device disconnected")
+        return SerialError(f"{self.path}: {exc}")
 
     def write(self, data, timeout=1.0):
         deadline = time.monotonic() + timeout
@@ -258,33 +266,33 @@ class UsbSerialPort(object):
         while data:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise SerialError("%s: write timed out" % self.path)
+                raise SerialError(f"{self.path}: write timed out")
             try:
-                count = self.handle.bulk_write(self.ep_out, data[:4096],
-                                               max(1, int(remaining * 1000)))
+                count = self.handle.bulk_write(
+                    self.ep_out, data[:4096], max(1, int(remaining * 1000))
+                )
             except usbfs.UsbTimeout:
                 continue
             except usbfs.UsbError as exc:
-                raise self._error(exc)
+                raise self._error(exc) from exc
             data = data[count:]
 
     def _packet(self, timeout):
         """One packet, or b"" when none came within timeout."""
         # usbfs takes 0 ms as "wait forever".
         try:
-            return self.handle.bulk_read(self.ep_in, self.packet,
-                                         max(1, int(timeout * 1000)))
+            return self.handle.bulk_read(self.ep_in, self.packet, max(1, int(timeout * 1000)))
         except usbfs.UsbTimeout:
             return b""
         except usbfs.UsbError as exc:
-            raise self._error(exc)
+            raise self._error(exc) from exc
 
     def read(self, size, timeout):
         """Up to size bytes, waiting at most timeout for the first ones."""
         if not self._buffer:
-            deadline = time.monotonic() + max(0., timeout)
+            deadline = time.monotonic() + max(0.0, timeout)
             while True:
-                self._buffer = self._packet(max(0., deadline - time.monotonic()))
+                self._buffer = self._packet(max(0.0, deadline - time.monotonic()))
                 # Zero-length packets end transfers; they carry nothing.
                 if self._buffer or time.monotonic() >= deadline:
                     break
@@ -304,11 +312,8 @@ class UsbSerialPort(object):
     def flush_input(self):
         self._buffer = b""
         if self.chip == "cp210x":
-            try:
-                self.handle.control(VENDOR_IFACE_OUT, CP210X_PURGE, 0x000F,
-                                    self.iface.number, b"")
-            except usbfs.UsbError:
-                pass
+            with contextlib.suppress(usbfs.UsbError):
+                self.handle.control(VENDOR_IFACE_OUT, CP210X_PURGE, 0x000F, self.iface.number, b"")
         # Whatever the chip had already received.
         for _ in range(16):
             if not self._packet(0.002):
@@ -324,4 +329,5 @@ def make_port(path, baud=115200):
     if is_usb_path(path):
         return UsbSerialPort(path, baud)
     from .serial_port import SerialPort
+
     return SerialPort(path, baud)

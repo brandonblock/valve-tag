@@ -3,6 +3,7 @@ Kiln's Python do not ship). With kernel drivers, USB-serial bridges (CH340,
 CP210x, PL2303, FTDI) and CDC-ACM devices appear as /dev/ttyUSB* and
 /dev/ttyACM*; without them usb_serial.py drives the common ones."""
 
+import contextlib
 import errno
 import fcntl
 import glob
@@ -17,20 +18,20 @@ class SerialError(IOError):
     pass
 
 
-class SerialPort(object):
+class SerialPort:
     def __init__(self, path, baud=115200):
         self.path = path
         self.baud = baud
         self.fd = None
 
     def open(self):
-        speed = getattr(termios, "B%d" % self.baud, None)
+        speed = getattr(termios, f"B{int(self.baud)}", None)
         if speed is None:
-            raise SerialError("unsupported baud rate %d" % self.baud)
+            raise SerialError(f"unsupported baud rate {int(self.baud)}")
         try:
             fd = os.open(self.path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         except OSError as exc:
-            raise SerialError("%s: %s" % (self.path, exc.strerror))
+            raise SerialError(f"{self.path}: {exc.strerror}") from exc
         try:
             # Exclusive use, so a second plugin instance cannot interleave.
             fcntl.ioctl(fd, termios.TIOCEXCL)
@@ -39,29 +40,35 @@ class SerialPort(object):
             cc[termios.VMIN] = 0
             cc[termios.VTIME] = 0
             # Raw 8N1, no flow control, no modem-line hangup on close.
-            termios.tcsetattr(fd, termios.TCSANOW, [
-                0, 0, termios.CS8 | termios.CREAD | termios.CLOCAL, 0,
-                speed, speed, cc,
-            ])
+            termios.tcsetattr(
+                fd,
+                termios.TCSANOW,
+                [
+                    0,
+                    0,
+                    termios.CS8 | termios.CREAD | termios.CLOCAL,
+                    0,
+                    speed,
+                    speed,
+                    cc,
+                ],
+            )
             # Keep DTR/RTS low: some PN532 boards wire them to reset or
             # power, and toggling them disturbs the chip.
             lines = struct.pack("I", termios.TIOCM_DTR | termios.TIOCM_RTS)
-            try:
+            # CDC-ACM devices without modem lines reject the ioctl.
+            with contextlib.suppress(OSError):
                 fcntl.ioctl(fd, termios.TIOCMBIC, lines)
-            except OSError:
-                pass  # CDC-ACM devices without modem lines
             termios.tcflush(fd, termios.TCIOFLUSH)
         except (OSError, termios.error) as exc:
             os.close(fd)
-            raise SerialError("%s: %s" % (self.path, exc))
+            raise SerialError(f"{self.path}: {exc}") from exc
         self.fd = fd
 
     def close(self):
         if self.fd is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(self.fd)
-            except OSError:
-                pass
             self.fd = None
 
     def write(self, data, timeout=1.0):
@@ -70,7 +77,7 @@ class SerialPort(object):
         while view:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise SerialError("%s: write timed out" % self.path)
+                raise SerialError(f"{self.path}: write timed out")
             _, ready, _ = select.select([], [self.fd], [], remaining)
             if not ready:
                 continue
@@ -79,12 +86,12 @@ class SerialPort(object):
             except OSError as exc:
                 if exc.errno in (errno.EAGAIN, errno.EINTR):
                     continue
-                raise SerialError("%s: %s" % (self.path, exc.strerror))
+                raise SerialError(f"{self.path}: {exc.strerror}") from exc
             view = view[count:]
 
     def read(self, size, timeout):
         """Up to size bytes, waiting at most timeout for the first ones."""
-        ready, _, _ = select.select([self.fd], [], [], max(0., timeout))
+        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
         if not ready:
             return b""
         try:
@@ -92,10 +99,10 @@ class SerialPort(object):
         except OSError as exc:
             if exc.errno in (errno.EAGAIN, errno.EINTR):
                 return b""
-            raise SerialError("%s: %s" % (self.path, exc.strerror))
+            raise SerialError(f"{self.path}: {exc.strerror}") from exc
         if not data:
             # select() said readable but there was nothing: device unplugged.
-            raise SerialError("%s: device disconnected" % self.path)
+            raise SerialError(f"{self.path}: device disconnected")
         return data
 
     def read_exact(self, size, timeout):
@@ -118,7 +125,7 @@ def usb_serial_ports():
     for path in sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")):
         name = os.path.basename(path)
         vid = pid = product = ""
-        device = os.path.realpath("/sys/class/tty/%s/device" % name)
+        device = os.path.realpath(f"/sys/class/tty/{name}/device")
         # Walk up from the interface to the USB device that has idVendor.
         for _ in range(4):
             if os.path.exists(os.path.join(device, "idVendor")):
@@ -135,5 +142,5 @@ def _read_sysfs(directory, name):
     try:
         with open(os.path.join(directory, name)) as handle:
             return handle.read().strip()
-    except (IOError, OSError):
+    except OSError:
         return ""

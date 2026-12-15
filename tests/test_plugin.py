@@ -1,13 +1,11 @@
-"""The Klipper module against a minimal fake Klipper."""
+"""The Klipper module against a minimal fake Klipper (generic platform)."""
 
 import json
 import threading
 import unittest
 
 from helpers import text_record, type2_tag
-
 from lanetag import klipper_plugin
-from lanetag.platforms import zmod
 
 
 class CommandError(Exception):
@@ -18,12 +16,12 @@ class ConfigError(Exception):
     pass
 
 
-class FakeReactor(object):
-    NOW = 0.
-    NEVER = 9999999999.
+class FakeReactor:
+    NOW = 0.0
+    NEVER = 9999999999.0
 
     def __init__(self):
-        self.time = 100.
+        self.time = 100.0
         self.timers = []
 
     def monotonic(self):
@@ -43,7 +41,7 @@ class FakeReactor(object):
         callback(self.time)
 
 
-class FakeGcode(object):
+class FakeGcode:
     def __init__(self):
         self.commands = {}
         self.raw = []
@@ -73,7 +71,7 @@ class FakeGcode(object):
         self.in_command.append(script)
 
 
-class FakeGcmd(object):
+class FakeGcmd:
     def __init__(self, gcode, **params):
         self.gcode = gcode
         self.params = {k.upper(): str(v) for k, v in params.items()}
@@ -94,21 +92,7 @@ class FakeGcmd(object):
         return CommandError(msg)
 
 
-class FakeZmodColor(object):
-    def __init__(self, tools=1, palette=None):
-        self.status = {
-            "total_tools": tools, "color_limit": 4, "channel": 1, "active_tool_id": 0,
-            "valid_types": ["PLA", "PETG", "ABS", "TPU", "?"],
-            "palette": palette or [], "filament_known": True,
-            "slots": [{"ID": n, "HEX": "FFFFFF", "Material": "PLA", "hasFilament": n == 1}
-                      for n in range(1, 5)],
-        }
-
-    def get_status(self, eventtime):
-        return self.status
-
-
-class FakePrinter(object):
+class FakePrinter:
     command_error = CommandError
 
     def __init__(self, objects):
@@ -127,11 +111,11 @@ class FakePrinter(object):
 
     def add_object(self, name, obj):
         if name in self.objects:
-            raise ConfigError("Printer object '%s' already created" % name)
+            raise ConfigError(f"Printer object '{name}' already created")
         self.objects[name] = obj
 
 
-class FakeWebhooks(object):
+class FakeWebhooks:
     def __init__(self):
         self._remote_methods = {}
         self.calls = []
@@ -144,7 +128,7 @@ class FakeWebhooks(object):
         self.calls.append((method, kwargs))
 
 
-class FakeConfig(object):
+class FakeConfig:
     error = ConfigError
 
     def __init__(self, printer, options):
@@ -174,25 +158,41 @@ class FakeConfig(object):
         return []
 
 
-class FakeZmodAfc(object):
-    def __init__(self, enabled):
-        self.enabled = enabled
-
-
-def make_plugin(options=None, tools=1, palette=None, afclite=False, zmod_afc=None):
+def make_plugin(options=None):
     gcode = FakeGcode()
-    objects = {"gcode": gcode, "webhooks": FakeWebhooks(),
-               "zmod_color": FakeZmodColor(tools, palette)}
-    if afclite:
-        objects["zmod_afclite"] = object()
-    if zmod_afc is not None:
-        objects["zmod_afc"] = FakeZmodAfc(zmod_afc)
+    objects = {"gcode": gcode, "webhooks": FakeWebhooks()}
     printer = FakePrinter(objects)
     # No lane_data writes to a Moonraker that is not there.
     options = dict({"lane_data": False}, **(options or {}))
-    plugin = klipper_plugin.LaneTagKlipper(FakeConfig(printer, options))
-    plugin.platform.zmod_color = objects["zmod_color"]
+    plugin = klipper_plugin.load_config(FakeConfig(printer, options), "klipper")
+    plugin.platform.ready()
     return plugin, gcode, objects
+
+
+def afc_lanes():
+    """Three AFC lanes, for the tests that need a multi-slot world."""
+
+    class Lane:
+        def __init__(self, name, prep, spool_id=None):
+            self.name, self.prep_state, self.spool_id = name, prep, spool_id
+            self.material, self.color = "PLA", "#ff0000"
+
+    class Function:
+        def get_current_lane(self):
+            return None
+
+    class Afc:
+        pass
+
+    afc = Afc()
+    afc.lanes = {
+        "lane1": Lane("lane1", True),
+        "lane2": Lane("lane2", False, 20),
+        "lane3": Lane("lane3", False),
+    }
+    afc.function = Function()
+    afc.disable_weight_check = True
+    return afc
 
 
 class PluginTest(unittest.TestCase):
@@ -201,163 +201,10 @@ class PluginTest(unittest.TestCase):
         plugin._handle_scan(scan)
         return scan
 
-    def test_prompt_and_assign(self):
-        plugin, gcode, _ = make_plugin()
-        self.scan(plugin, "PETG:00FF00")
-        self.assertTrue(gcode.raw[0].startswith("// action:prompt_begin NFC: PETG"))
-        buttons = [r for r in gcode.raw if "prompt_button " in r]
-        self.assertEqual(len(buttons), 4)
-        self.assertIn("Slot 2: PLA|NFC_ASSIGN SLOT=2|primary", buttons[1])
-        self.assertIn("Slot 1: PLA|NFC_ASSIGN SLOT=1|secondary", buttons[0])
-        self.assertEqual(gcode.raw[-1], "// action:prompt_show")
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=2 HEX=00FF00 TYPE=PETG SILENT=1"])
-        self.assertIn("// action:prompt_end", gcode.raw)
-        self.assertIsNone(plugin.pending)
-
-    def test_assign_on_insert(self):
-        plugin, gcode, objects = make_plugin()
-        self.scan(plugin, "PLA:112233")
-        objects["zmod_color"].status["slots"][2]["hasFilament"] = True
-        plugin._tick(plugin.reactor.monotonic())
-        self.assertEqual(gcode.scripts, ["CHANGE_ZCOLOR SLOT=3 HEX=112233 TYPE=PLA SILENT=1"])
-        self.assertIsNone(plugin.pending)
-
-    def test_prompt_timeout(self):
-        plugin, gcode, _ = make_plugin({"prompt_timeout": 5})
-        self.scan(plugin, "PLA:112233")
-        plugin._tick(plugin.reactor.monotonic() + 10)
-        self.assertIsNone(plugin.pending)
-        self.assertIn("// action:prompt_end", gcode.raw)
-
-    def test_screen_takes_over_the_prompt(self):
-        plugin, gcode, _ = make_plugin({"prompt_timeout": 60})
-        gcode.commands["NFC_SCREEN"](FakeGcmd(gcode, CLIENT="helixscreen", LEASE=90))
-        self.scan(plugin, "PETG:00FF00")
-        self.assertEqual([r for r in gcode.raw if "prompt_" in r], [])
-        status = plugin.get_status(plugin.reactor.monotonic())
-        self.assertEqual(status["screen"], "helixscreen")
-        self.assertTrue(status["pending"])
-        choices = status["choices"]
-        self.assertEqual([c["slot"] for c in choices["slots"]], [1, 2, 3, 4])
-        self.assertEqual(choices["slots"][1],
-                         {"slot": 2, "label": "Slot 2", "material": "PLA", "color": "FFFFFF",
-                          "loaded": False})
-        self.assertTrue(choices["hint"].startswith("Choose the "))
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        self.assertIsNone(plugin.get_status(plugin.reactor.monotonic())["choices"])
-        self.assertNotIn("// action:prompt_end", gcode.raw)
-
-    def test_web_prompt_returns_when_the_screen_lease_ends(self):
-        plugin, gcode, _ = make_plugin({"prompt_timeout": 60})
-        gcode.commands["NFC_SCREEN"](FakeGcmd(gcode, CLIENT="helixscreen", LEASE=10))
-        self.scan(plugin, "PLA:112233")
-        plugin._tick(plugin.reactor.monotonic() + 5)
-        self.assertNotIn("// action:prompt_show", gcode.raw)
-        plugin._tick(plugin.reactor.monotonic() + 20)
-        self.assertIn("// action:prompt_show", gcode.raw)
-        self.assertEqual(plugin.get_status(plugin.reactor.monotonic() + 20)["screen"], "")
-        # the time left is kept: still times out 60 s after the scan
-        plugin._tick(plugin.reactor.monotonic() + 61)
-        self.assertIsNone(plugin.pending)
-
-    def test_screen_lease_moves_an_open_web_prompt(self):
-        plugin, gcode, _ = make_plugin()
-        self.scan(plugin, "PLA:112233")
-        self.assertIn("// action:prompt_show", gcode.raw)
-        gcode.commands["NFC_SCREEN"](FakeGcmd(gcode, CLIENT="helixscreen", LEASE=90))
-        self.assertEqual(gcode.raw[-1], "// action:prompt_end")
-        self.assertIsNotNone(plugin.pending)
-        gcode.commands["NFC_SCREEN"](FakeGcmd(gcode, CLIENT="helixscreen", LEASE=0))
-        plugin._tick(plugin.reactor.monotonic())
-        self.assertEqual(gcode.raw[-1], "// action:prompt_show")
-
-    def test_afclite_handles_spoolman_spools(self):
-        plugin, gcode, _ = make_plugin(afclite=True)
-        scan = plugin._process(type2_tag(text_record("PLA:112233")))
-        scan.spool = {"id": 5, "filament": {"material": "PLA", "color_hex": "112233"}, "extra": {}}
-        plugin._handle_scan(scan)
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        self.assertEqual(gcode.in_command, ["SET_SPOOL_ID LANE=E1 SPOOL_ID=5 CARD_UID=%s" % scan.uid])
-
-    def test_afclite_assignment_links_native_tag(self):
-        plugin, gcode, _ = make_plugin(afclite=True)
-        linked = []
-
-        class FakeSpoolman(object):
-            def link_tag(self, spool, uid, fmt=None):
-                linked.append((spool["id"], uid, fmt))
-
-        plugin.spoolman = FakeSpoolman()
-        plugin._in_background = lambda fn, *args: fn(*args)
-        scan = plugin._process(type2_tag(text_record("PLA:112233")))
-        scan.spool = {"id": 2, "filament": {"material": "PLA", "color_hex": "112233"},
-                      "extra": {"card_uids": '"%s"' % scan.uid}, "tags": []}
-        plugin._handle_scan(scan)
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=4))
-        self.assertEqual(gcode.in_command, ["SET_SPOOL_ID LANE=E3 SPOOL_ID=2"])
-        self.assertEqual(linked, [(2, scan.uid, "ntag")])   # a plain text tag on an NTAG
-
-    def test_builtin_afc_handles_spoolman_spools(self):
-        plugin, gcode, _ = make_plugin(zmod_afc=True)
-        bound = []
-
-        class FakeSpoolman(object):
-            def bind_uid(self, spool, uid, fmt=None):
-                bound.append((spool["id"], uid, fmt))
-
-        plugin.spoolman = FakeSpoolman()
-        plugin._in_background = lambda fn, *args: fn(*args)
-        scan = plugin._process(type2_tag(text_record("PLA:112233")))
-        scan.spool = {"id": 5, "filament": {"material": "PLA", "color_hex": "112233"}, "extra": {}}
-        plugin._handle_scan(scan)
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        self.assertEqual(gcode.in_command, ["SET_SPOOL_ID LANE=lane2 SPOOL_ID=5"])
-        self.assertEqual(bound, [(5, scan.uid, "ntag")])
-
-    def test_builtin_afc_turned_off(self):
-        plugin, gcode, objects = make_plugin(zmod_afc=False)
-        objects["save_variables"] = object()
-        plugin.bind_card_uid = False
-        scan = plugin._process(type2_tag(text_record("PLA:112233")))
-        scan.spool = {"id": 8, "filament": {"material": "PETG", "color_hex": "445566"}, "extra": {}}
-        plugin._handle_scan(scan)
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=1))
-        self.assertEqual(gcode.in_command[0], "CHANGE_ZCOLOR SLOT=1 HEX=445566 TYPE=PETG SILENT=1")
-
-    def test_spool_without_afclite(self):
-        plugin, gcode, objects = make_plugin()
-        objects["save_variables"] = object()
-        plugin.bind_card_uid = False
-        scan = plugin._process(type2_tag(text_record("PLA:112233")))
-        scan.spool = {"id": 8, "filament": {"material": "PETG", "color_hex": "445566"},
-                      "extra": {"card_uids": '"%s"' % scan.uid}}
-        plugin._handle_scan(scan)
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=1))
-        self.assertEqual(gcode.in_command, [
-            "CHANGE_ZCOLOR SLOT=1 HEX=445566 TYPE=PETG SILENT=1",
-            "SAVE_VARIABLE VARIABLE=lanetag_slot1_spool VALUE=8"])
-        self.assertEqual(objects["webhooks"].calls, [("spoolman_set_active_spool", {"spool_id": 8})])
-
-    def test_creator5_palette_and_labels(self):
-        palette = ["FFFFFF", "000000", "FF0000", "00FF00"]
-        plugin, gcode, _ = make_plugin(tools=4, palette=palette)
-        self.scan(plugin, "PLA:EE1111")
-        self.assertTrue(any("T3: PLA|NFC_ASSIGN SLOT=4" in r for r in gcode.raw))
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=1))
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=1 HEX=FF0000 TYPE=PLA SILENT=1"])
-
-    def test_material_fallbacks(self):
-        valid = ["PLA", "PETG", "ABS"]
-        self.assertEqual(zmod.resolve_material("PETG-CF", valid), "PETG")
-        self.assertEqual(zmod.resolve_material("ASA", valid), "ABS")
-        self.assertEqual(zmod.resolve_material("PCTG", valid), "PETG")
-        self.assertIsNone(zmod.resolve_material("PEEK", valid))
-
     def test_ignored_while_printing(self):
         plugin, gcode, objects = make_plugin()
 
-        class Stats(object):
+        class Stats:
             def get_status(self, eventtime):
                 return {"state": "printing"}
 
@@ -370,25 +217,17 @@ class PluginTest(unittest.TestCase):
         plugin, gcode, _ = make_plugin()
         plugin._wait_background = lambda fn, *args: fn(*args)
         gcode.commands["NFC_TEST_SCAN"](FakeGcmd(gcode, TEXT="ABS:010203"))
-        self.assertEqual(plugin.pending.material(), "ABS")
+        self.assertIn("now has ABS #010203", gcode.info[-1])
+        self.assertIsNone(plugin.pending)
         gcode.commands["NFC_DUMP"](FakeGcmd(gcode, RAW=1))
         self.assertIn("NDEF text: ABS:010203", gcode.info[-1])
-
-    def test_single_slot_test_scan_stays_in_command_context(self):
-        plugin, gcode, objects = make_plugin()
-        objects["zmod_color"].status["color_limit"] = 1
-        plugin._wait_background = lambda fn, *args: fn(*args)
-        gcode.commands["NFC_TEST_SCAN"](FakeGcmd(gcode, TEXT="PLA:112233"))
-        # run_script would deadlock inside a G-code command.
-        self.assertEqual(gcode.scripts, [])
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=1 HEX=112233 TYPE=PLA SILENT=1"])
 
     def test_foreign_spool_id_falls_back_to_uid(self):
         plugin, gcode, objects = make_plugin()
         objects["webhooks"]._remote_methods["spoolman_set_active_spool"] = True
         looked_up = []
 
-        class FakeSpoolman(object):
+        class FakeSpoolman:
             def get_spool(self, spool_id):
                 looked_up.append(spool_id)
                 raise klipper_plugin.SpoolmanError("no spool")
@@ -397,17 +236,21 @@ class PluginTest(unittest.TestCase):
                 return {"id": 12, "filament": {"material": "PLA"}, "extra": {}}
 
         plugin.spoolman = FakeSpoolman()
-        payload = b'{"protocol":"openspool","type":"PLA","color_hex":"0022FF","spool_id":1776053727949617}'
+        payload = (
+            b'{"protocol":"openspool","type":"PLA","color_hex":"0022FF",'
+            b'"spool_id":1776053727949617}'
+        )
         from helpers import mime_record
+
         scan = plugin._process(type2_tag(mime_record("application/json", payload)))
-        self.assertEqual(looked_up, [])          # implausible ID not even tried
+        self.assertEqual(looked_up, [])  # implausible ID not even tried
         self.assertEqual(scan.spool["id"], 12)
 
     def _spoolman_by_filament(self, spools):
         plugin, gcode, objects = make_plugin()
         objects["webhooks"]._remote_methods["spoolman_set_active_spool"] = True
 
-        class FakeSpoolman(object):
+        class FakeSpoolman:
             def find_spool_by_uid(self, uid):
                 return None
 
@@ -416,34 +259,57 @@ class PluginTest(unittest.TestCase):
 
         fake = FakeSpoolman()
         from lanetag.spoolman import Spoolman
+
         fake.find_spools_by_filament = lambda f: Spoolman.find_spools_by_filament(fake, f)
         plugin.spoolman = fake
         payload = b'{"protocol":"openspool","brand":"Snapmaker","type":"PLA","color_hex":"6600CC"}'
         from helpers import mime_record
+
         return plugin._process(type2_tag(mime_record("application/json", payload)))
 
     def test_unbound_tag_matches_spool_by_filament(self):
-        violet = {"id": 19, "extra": {}, "filament": {
-            "vendor": {"name": "Snapmaker"}, "material": "PLA", "color_hex": "6600cc"}}
-        red = {"id": 6, "extra": {}, "filament": {
-            "vendor": {"name": "Snapmaker"}, "material": "PLA", "color_hex": "E36868"}}
+        violet = {
+            "id": 19,
+            "extra": {},
+            "filament": {"vendor": {"name": "Snapmaker"}, "material": "PLA", "color_hex": "6600cc"},
+        }
+        red = {
+            "id": 6,
+            "extra": {},
+            "filament": {"vendor": {"name": "Snapmaker"}, "material": "PLA", "color_hex": "E36868"},
+        }
         scan = self._spoolman_by_filament([red, violet])
         self.assertEqual(scan.spool["id"], 19)
 
     def test_several_filament_matches_are_not_guessed(self):
-        spool = lambda n: {"id": n, "extra": {}, "filament": {
-            "vendor": {"name": "Snapmaker"}, "material": "PLA", "color_hex": "6600CC"}}
+        def spool(n):
+            return {
+                "id": n,
+                "extra": {},
+                "filament": {
+                    "vendor": {"name": "Snapmaker"},
+                    "material": "PLA",
+                    "color_hex": "6600CC",
+                },
+            }
+
         scan = self._spoolman_by_filament([spool(19), spool(30)])
         self.assertIsNone(scan.spool)
         self.assertIn("2 spools match", scan.spoolman_note)
 
     def test_native_spoolman_tag_matches(self):
         from lanetag.spoolman import spool_uids
-        spool = {"id": 76, "extra": {}, "tags": [{"uid": "531c89bc520001", "added": "2026-10-27T20:45:35Z"}]}
+
+        spool = {
+            "id": 76,
+            "extra": {},
+            "tags": [{"uid": "531c89bc520001", "added": "2026-10-27T20:45:35Z"}],
+        }
         self.assertEqual(spool_uids(spool), ["531C89BC520001"])
 
     def test_bind_links_native_tag_and_card_uids(self):
         from lanetag.spoolman import Spoolman, SpoolmanError
+
         calls = []
 
         class Fake(Spoolman):
@@ -462,7 +328,9 @@ class PluginTest(unittest.TestCase):
 
         Fake().bind_uid({"id": 76, "extra": {}, "tags": []}, "53:1c:89:bc:52:00:01")
         self.assertIn(("POST", "/v1/spool/76/tag", {"uid": "531C89BC520001"}), calls)
-        self.assertIn(("PATCH", "/v1/spool/76", {"extra": {"card_uids": '"531C89BC520001"'}}), calls)
+        self.assertIn(
+            ("PATCH", "/v1/spool/76", {"extra": {"card_uids": '"531C89BC520001"'}}), calls
+        )
         # Spoolman before 0.27: no tag list, no link attempt.
         del calls[:]
         Fake().bind_uid({"id": 5, "extra": {}}, "04AA")
@@ -471,26 +339,32 @@ class PluginTest(unittest.TestCase):
         del calls[:]
         Fake(refuse_link=True).bind_uid({"id": 76, "extra": {}, "tags": []}, "04AA")
         self.assertIn(("PATCH", "/v1/spool/76", {"extra": {"card_uids": '"04AA"'}}), calls)
-        # Already in card_uids (zmod_afclite wrote it): only the tag link.
+        # Already in card_uids (another app wrote it): only the tag link.
         del calls[:]
         Fake().bind_uid({"id": 2, "extra": {"card_uids": '"04AA"'}, "tags": []}, "04AA")
         self.assertEqual(calls, [("POST", "/v1/spool/2/tag", {"uid": "04AA"})])
         # Linked and in card_uids: nothing to do.
         del calls[:]
-        Fake().bind_uid({"id": 2, "extra": {"card_uids": '"04AA"'}, "tags": [{"uid": "04aa"}]}, "04AA")
+        Fake().bind_uid(
+            {"id": 2, "extra": {"card_uids": '"04AA"'}, "tags": [{"uid": "04aa"}]}, "04AA"
+        )
         self.assertEqual(calls, [])
         # Only in Spoolman's tag list (linked in the Spoolman UI): SpoolLink
         # reads card_uids, so it is still written there.
         del calls[:]
         spool = {"id": 110, "extra": {"card_uids": '""'}, "tags": [{"uid": "04a32658d82a81"}]}
         from lanetag.spoolman import is_bound
+
         self.assertFalse(is_bound(spool, "04A32658D82A81"))
         Fake().bind_uid(spool, "04A32658D82A81")
-        self.assertIn(("PATCH", "/v1/spool/110", {"extra": {"card_uids": '"04A32658D82A81"'}}), calls)
+        self.assertIn(
+            ("PATCH", "/v1/spool/110", {"extra": {"card_uids": '"04A32658D82A81"'}}), calls
+        )
 
     def test_created_spool_links_native_tag(self):
         from lanetag.spoolman import Spoolman
         from lanetag.tag import Filament
+
         calls = []
 
         class Fake(Spoolman):
@@ -507,55 +381,35 @@ class PluginTest(unittest.TestCase):
                     return {"id": 78, "extra": body["extra"], "tags": []}
                 return {"id": 1}
 
-        Fake().create_spool(Filament("OpenSpool", material="PLA", color="000000"), "04:ef:f6", "openspool")
-        self.assertEqual(calls[-1], ("POST", "/v1/spool/78/tag", {"uid": "04EFF6", "format": "openspool"}))
+        Fake().create_spool(
+            Filament("OpenSpool", material="PLA", color="000000"), "04:ef:f6", "openspool"
+        )
+        self.assertEqual(
+            calls[-1], ("POST", "/v1/spool/78/tag", {"uid": "04EFF6", "format": "openspool"})
+        )
 
     def test_tag_format_matches_lanetag(self):
         from lanetag.spoolman import tag_format
         from lanetag.tag import Filament
-        self.assertEqual(tag_format("mifare_classic", Filament("Snapmaker", material="PLA")), "snapmaker")
+
+        self.assertEqual(
+            tag_format("mifare_classic", Filament("Snapmaker", material="PLA")), "snapmaker"
+        )
         self.assertEqual(tag_format("type2", Filament("Text", material="PLA")), "ntag")
         self.assertEqual(tag_format("type5", None), "iso15693")
         self.assertIsNone(tag_format("unknown", None))
 
-    def _with_zmod_popup(self):
-        plugin, gcode, objects = make_plugin()
-        popups = []
-        gcode.commands["RUN_ZCOLOR"] = lambda gcmd: popups.append(gcmd.params)
-        plugin._handle_connect()
-        return plugin, gcode, popups
-
-    def test_zmod_popup_skipped_after_assignment(self):
-        plugin, gcode, popups = self._with_zmod_popup()
-        self.scan(plugin, "PLA:112233")
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=2, HIDE=1))
-        self.assertEqual(popups, [])
-        self.assertIn("skipping the color selection", gcode.info[-1])
-        # Only once: the next insert into slot 2 shows Zmod's popup again.
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=2, HIDE=1))
-        self.assertEqual(len(popups), 1)
-
-    def test_zmod_popup_assigns_pending_scan(self):
-        plugin, gcode, popups = self._with_zmod_popup()
-        self.scan(plugin, "PETG:445566")
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=1, HIDE=1))
-        self.assertEqual(popups, [])
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=1 HEX=445566 TYPE=PETG SILENT=1"])
-        self.assertIsNone(plugin.pending)
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=1, HIDE=1))
-        self.assertEqual(len(popups), 1)
-
-    def test_zmod_popup_untouched_otherwise(self):
-        plugin, gcode, popups = self._with_zmod_popup()
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=3, HIDE=1))
-        gcode.commands["RUN_ZCOLOR"](FakeGcmd(gcode, SLOT=3, HEX="FFFFFF", TYPE="PLA"))
-        self.assertEqual(len(popups), 2)
-
     def test_spool_title_drops_repeated_words(self):
         from lanetag.spoolman import spool_title
-        spool = {"id": 15, "filament": {"vendor": {"name": "Snapmaker"}, "material": "PLA",
-                                        "name": "PLA SnapSpeed"}}
+
+        spool = {
+            "id": 15,
+            "filament": {
+                "vendor": {"name": "Snapmaker"},
+                "material": "PLA",
+                "name": "PLA SnapSpeed",
+            },
+        }
         self.assertEqual(spool_title(spool), "Snapmaker PLA SnapSpeed")
 
     def test_bad_vendor_key(self):
@@ -568,29 +422,18 @@ class PluginTest(unittest.TestCase):
         self.assertIsNone(plugin.pending)
         self.assertIn("has no filament data", gcode.info[-1])
 
-    def test_beep_on_scan(self):
-        plugin, gcode, _ = make_plugin()
-        beeps = []
-        plugin.beeper.beep = lambda frequency, duration: beeps.append((frequency, duration))
-        self.scan(plugin, "PETG:00FF00")
-        plugin._handle_scan(plugin._process(type2_tag(b"")))
-        gcode.commands["NFC_DISABLE"](FakeGcmd(gcode))
-        self.scan(plugin, "PLA:FF0000")
-        self.assertEqual(beeps, [(1500, 0.2), (600, 0.6)])
-        self.assertEqual(gcode.scripts, [])
-
-    def test_scan_gcode_replaces_beep(self):
+    def test_scan_gcode_feedback(self):
         plugin, gcode, _ = make_plugin({"scan_gcode": "FLASH_OK", "scan_error_gcode": "FLASH_BAD"})
-        beeps = []
-        plugin.beeper.beep = lambda frequency, duration: beeps.append((frequency, duration))
         self.scan(plugin, "PETG:00FF00")
         plugin._handle_scan(plugin._process(type2_tag(b"")))
         self.assertEqual(gcode.scripts, ["FLASH_OK", "FLASH_BAD"])
-        self.assertEqual(beeps, [])
+        gcode.commands["NFC_DISABLE"](FakeGcmd(gcode))
+        self.scan(plugin, "PLA:FF0000")
+        # Disabled scans run no feedback at all.
+        self.assertEqual(gcode.scripts, ["FLASH_OK", "FLASH_BAD"])
 
 
-
-class FakeProcess(object):
+class FakeProcess:
     def __init__(self, output, error=b""):
         self.output = output
         self.error = error
@@ -615,11 +458,14 @@ class QrScanTest(unittest.TestCase):
         objects["webhooks"]._remote_methods["spoolman_set_active_spool"] = True
         calls = []
 
-        class FakeSpoolman(object):
+        class FakeSpoolman:
             def get_spool(self, spool_id):
                 calls.append(("get", spool_id))
-                return {"id": spool_id, "filament": {"material": "PETG", "color_hex": "445566",
-                                                     "name": "Blue"}, "extra": {}}
+                return {
+                    "id": spool_id,
+                    "filament": {"material": "PETG", "color_hex": "445566", "name": "Blue"},
+                    "extra": {},
+                }
 
             def find_spool_by_uid(self, uid):
                 calls.append(("uid", uid))
@@ -629,22 +475,21 @@ class QrScanTest(unittest.TestCase):
         return calls
 
     def test_spoolman_label(self):
-        plugin, gcode, objects = make_plugin(afclite=True)
+        plugin, gcode, objects = make_plugin()
         calls = self.spoolman(plugin, objects)
         self.camera_result(plugin, {"text": "web+spoolman:s-12", "frames": 2})
-        self.assertEqual(calls, [("get", 12)])   # no UID lookup for a QR code
+        self.assertEqual(calls, [("get", 12)])  # no UID lookup for a QR code
         self.assertIsNone(plugin._qr_process)
-        self.assertIn("// action:prompt_end", gcode.raw)
-        self.assertTrue(gcode.raw[-1] == "// action:prompt_show" and plugin.pending is not None)
-        self.assertTrue(any("Spoolman spool 12" in r and "Spoolman QR code" in r for r in gcode.raw))
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=2))
-        self.assertEqual(gcode.in_command, ["SET_SPOOL_ID LANE=E1 SPOOL_ID=12"])
+        self.assertEqual(
+            objects["webhooks"].calls, [("spoolman_set_active_spool", {"spool_id": 12})]
+        )
+        self.assertTrue(any("Spoolman spool 12" in r for r in gcode.info))
 
     def test_text_label_without_spoolman(self):
         plugin, gcode, _ = make_plugin()
         self.camera_result(plugin, {"text": "PLA:FF8800"})
-        gcode.commands["NFC_ASSIGN"](FakeGcmd(gcode, SLOT=3))
-        self.assertEqual(gcode.in_command, ["CHANGE_ZCOLOR SLOT=3 HEX=FF8800 TYPE=PLA SILENT=1"])
+        self.assertIn("now has PLA #FF8800", gcode.info[-1])
+        self.assertIsNone(plugin.pending)
         gcode.commands["NFC_DUMP"](FakeGcmd(gcode))
         self.assertIn("QR text: PLA:FF8800", gcode.info[-1])
 
@@ -653,30 +498,6 @@ class QrScanTest(unittest.TestCase):
         self.camera_result(plugin, {"error": "no QR code found", "frames": 9})
         self.assertEqual(gcode.info[-1], "NFC: no QR code found")
         self.assertIsNone(plugin.pending)
-        # The screen says so too, with a retry.
-        self.assertIn("// action:prompt_text No QR code found", gcode.raw)
-        self.assertIn("// action:prompt_footer_button Try again|NFC_QR_SCAN|primary", gcode.raw)
-        self.assertEqual(gcode.raw[-1], "// action:prompt_show")
-        gcode.commands["NFC_QR_CANCEL"](FakeGcmd(gcode))
-        self.assertEqual(gcode.raw[-1], "// action:prompt_end")
-        self.assertFalse(plugin._qr_prompt)
-
-    def test_screen_shows_the_scan_without_a_prompt(self):
-        plugin, gcode, _ = make_plugin()
-        gcode.commands["NFC_SCREEN"](FakeGcmd(gcode, CLIENT="helixscreen", LEASE=90))
-        process = FakeProcess(b'{"error": "no QR code found"}\n')
-        original = klipper_plugin.subprocess.Popen
-        klipper_plugin.subprocess.Popen = lambda command, **kw: process
-        try:
-            gcode.commands["NFC_QR_SCAN"](FakeGcmd(gcode, TIME=5))
-            plugin._qr_wait(process, 5)
-        finally:
-            klipper_plugin.subprocess.Popen = original
-        self.assertFalse([r for r in gcode.raw if "prompt_" in r])
-        self.assertFalse(plugin._qr_prompt)
-        status = plugin.get_status(plugin.reactor.monotonic())
-        self.assertFalse(status["qr_scanning"])
-        self.assertEqual(status["qr_error"], "No QR code found")
 
     def test_camera_process_crash(self):
         plugin, gcode, _ = make_plugin()
@@ -684,17 +505,6 @@ class QrScanTest(unittest.TestCase):
         plugin._qr_process = process
         plugin._qr_wait(process, 5)
         self.assertEqual(gcode.info[-1], "NFC: camera scan failed: ImportError: boom")
-
-    def test_cancel(self):
-        plugin, gcode, _ = make_plugin()
-        process = FakeProcess(json.dumps({"text": "PLA:FF8800"}).encode())
-        plugin._qr_process = process
-        plugin._qr_prompt = True
-        gcode.commands["NFC_QR_CANCEL"](FakeGcmd(gcode))
-        self.assertTrue(process.killed)
-        plugin._qr_wait(process, 5)              # the killed process still reports
-        self.assertIsNone(plugin.pending)
-        self.assertEqual(gcode.info[-1], "NFC: stopped looking for a QR label")
 
     def test_scan_command(self):
         plugin, gcode, _ = make_plugin({"qr_ffmpeg": "/opt/ffmpeg"})
@@ -723,13 +533,13 @@ class QrScanTest(unittest.TestCase):
         self.assertEqual(kw["cwd"], klipper_plugin.PACKAGE_DIR)
         self.assertIn("NFC_QR_CANCEL", "".join(gcode.raw))
         with self.assertRaises(CommandError):
-            gcode.commands["NFC_QR_SCAN"](FakeGcmd(gcode))   # still running
+            gcode.commands["NFC_QR_SCAN"](FakeGcmd(gcode))  # still running
         release.set()
 
     def test_not_while_printing(self):
         plugin, gcode, objects = make_plugin()
 
-        class Stats(object):
+        class Stats:
             def get_status(self, eventtime):
                 return {"state": "printing"}
 
@@ -738,7 +548,7 @@ class QrScanTest(unittest.TestCase):
             gcode.commands["NFC_QR_SCAN"](FakeGcmd(gcode))
 
 
-class FakeLaneData(object):
+class FakeLaneData:
     def __init__(self):
         self.writes = []
 
@@ -746,7 +556,7 @@ class FakeLaneData(object):
         self.writes.append((slot, info))
 
 
-class FakeSaveVariables(object):
+class FakeSaveVariables:
     def __init__(self, variables):
         self.allVariables = variables
 
@@ -754,45 +564,22 @@ class FakeSaveVariables(object):
 class LaneDataProducerTest(unittest.TestCase):
     """lane_data: auto leaves the record to the producer (lane-status-spec)."""
 
-    def plugin(self, mode="auto", helix=0, orca_lanes=True, afc=False, afcplus=None):
+    def plugin(self, mode="auto", afc=False):
         plugin, _, objects = make_plugin()
         plugin.lane_data_mode = mode
         plugin.lane_data = FakeLaneData()
-        objects["save_variables"] = FakeSaveVariables({"helix": helix})
-        objects["zmod_color"].orca_lanes = orca_lanes
+        objects["save_variables"] = FakeSaveVariables({})
         if afc:
             objects["AFC"] = object()
-        if afcplus is not None:
-            objects["zmod_afcplus"] = type("AfcPlus", (), {"lane_data": afcplus})()
         return plugin
 
-    def test_producers(self):
-        self.assertEqual(self.plugin().lane_data_producer(), "Zmod")
-        self.assertEqual(self.plugin(afc=True).lane_data_producer(), "AFC")
-        self.assertEqual(self.plugin(helix=1, afcplus=object()).lane_data_producer(),
-                         "zmod_afcplus")
-        # HelixScreen without zmod_afcplus, or with its lane_data off: no producer.
-        self.assertIsNone(self.plugin(helix=1).lane_data_producer())
-        self.assertIsNone(self.plugin(helix=1, afcplus=None).lane_data_producer())
-        self.assertIsNone(self.plugin(orca_lanes=False).lane_data_producer())
-
-    def test_zmod_afc_panel_is_not_afc(self):
-        # zmod_afc registers an AFC object for Mainsail and Fluidd.
-        plugin = self.plugin(helix=1, afc=True, afcplus=object())
-        afc = FakeZmodAfc(True)
-        afc.full = False
-        plugin.printer.objects["zmod_afc"] = afc
-        self.assertEqual(plugin.lane_data_producer(), "zmod_afcplus")
-        afc.full = True             # full AFC ([AFC] section)
-        self.assertEqual(plugin.lane_data_producer(), "AFC")
-
     def test_auto_yields_to_a_producer(self):
-        plugin = self.plugin()
+        plugin = self.plugin(afc=True)
         plugin._write_lane_data(1, {"material": "PLA"})
         self.assertEqual(plugin.lane_data.writes, [])
 
     def test_auto_fills_the_gap(self):
-        plugin = self.plugin(helix=1)
+        plugin = self.plugin()
         plugin._write_lane_data(1, {"material": "PLA"})
         self.assertEqual(len(plugin.lane_data.writes), 1)
 
@@ -802,13 +589,20 @@ class LaneDataProducerTest(unittest.TestCase):
         self.assertEqual(len(plugin.lane_data.writes), 1)
 
     def test_mode_option(self):
-        for value, mode in ((True, "auto"), (False, "off"), ("Always", "always"),
-                            ("off", "off"), (None, "auto")):
+        for value, mode in (
+            (True, "auto"),
+            (False, "off"),
+            ("Always", "always"),
+            ("off", "off"),
+            (None, "auto"),
+        ):
             options = {} if value is None else {"lane_data": value}
             config = FakeConfig(None, options)
             self.assertEqual(klipper_plugin.LaneTagKlipper._lane_data_mode(config), mode)
         with self.assertRaises(ConfigError):
-            klipper_plugin.LaneTagKlipper._lane_data_mode(FakeConfig(None, {"lane_data": "sometimes"}))
+            klipper_plugin.LaneTagKlipper._lane_data_mode(
+                FakeConfig(None, {"lane_data": "sometimes"})
+            )
 
     def test_status_names_the_producer(self):
         plugin, gcode, objects = make_plugin()

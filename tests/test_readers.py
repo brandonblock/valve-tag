@@ -2,7 +2,6 @@ import ctypes
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-
 from lanetag.readers import base, ccid, detect, pn532, rc522
 from lanetag.readers.base import KeySet
 from lanetag.tag import KIND_MIFARE_CLASSIC, KIND_TYPE2
@@ -23,7 +22,7 @@ class FakeCard(base.CardSession):
     def type2_read(self, page):
         if page * 4 >= len(self.memory):
             return None
-        return (self.memory + self.memory)[page * 4:page * 4 + 16]
+        return (self.memory + self.memory)[page * 4 : page * 4 + 16]
 
     def mifare_auth(self, block, key, key_b=False):
         self.auth_attempts += 1
@@ -34,7 +33,7 @@ class FakeCard(base.CardSession):
     def mifare_read(self, block):
         if self.authed != block // 4:
             return None
-        return self.memory[block * 16:block * 16 + 16]
+        return self.memory[block * 16 : block * 16 + 16]
 
     def reselect(self):
         return True
@@ -43,7 +42,7 @@ class FakeCard(base.CardSession):
 class ReadTest(unittest.TestCase):
     def test_type2_stops_at_cc_size(self):
         memory = bytearray(180)
-        memory[12:16] = b"\xe1\x10\x12\x00"    # NTAG213: 144 data bytes
+        memory[12:16] = b"\xe1\x10\x12\x00"  # NTAG213: 144 data bytes
         tag = base.read_type2(FakeCard(bytes(memory)))
         self.assertEqual((tag.kind, len(tag.memory)), (KIND_TYPE2, 160))
 
@@ -53,7 +52,10 @@ class ReadTest(unittest.TestCase):
         keys[1] = vendor
         memory = bytes(range(256)) * 4
         card = FakeCard(memory, sak=0x08, keys=keys)
-        keysets = [KeySet("Other", [b"\x99" * 6] * 16), KeySet("Vendor", [None, vendor] + [None] * 14)]
+        keysets = [
+            KeySet("Other", [b"\x99" * 6] * 16),
+            KeySet("Vendor", [None, vendor] + [None] * 14),
+        ]
         tag = base.read_mifare_classic(card, keysets)
         self.assertEqual(tag.kind, KIND_MIFARE_CLASSIC)
         self.assertEqual(tag.sectors_read, set(range(16)))
@@ -63,8 +65,8 @@ class ReadTest(unittest.TestCase):
         # Data blocks are read; sector trailers are skipped and stay zero.
         for sector in range(16):
             start = sector * 64
-            self.assertEqual(tag.memory[start:start + 48], memory[start:start + 48])
-            self.assertEqual(tag.memory[start + 48:start + 64], b"\x00" * 16)
+            self.assertEqual(tag.memory[start : start + 48], memory[start : start + 48])
+            self.assertEqual(tag.memory[start + 48 : start + 64], b"\x00" * 16)
 
     def test_mifare_trailers_not_read(self):
         card = FakeCard(b"\x55" * 1024, sak=0x08, keys={s: b"\xff" * 6 for s in range(16)})
@@ -101,16 +103,12 @@ class IoctlTest(unittest.TestCase):
             self.assertEqual(usbfs.USBDEVFS_BULK, expected)
             self.assertEqual(usbfs.USBDEVFS_CLAIMINTERFACE, 0x8004550F)
 
-    def test_mips_layout(self):
-        # MIPS: dir bits at 29, READ=2 WRITE=4; CLAIMINTERFACE is _IOR.
-        value = (2 << 29) | (4 << 16) | (ord("U") << 8) | 15
-        self.assertEqual(value, 0x4004550F)
-
 
 class CcidTest(unittest.TestCase):
     def test_classify(self):
         def atr(standard, name):
-            return bytes.fromhex("3B8F8001804F0CA000000306%02X%04X00000000" % (standard, name))
+            return bytes.fromhex(f"3B8F8001804F0CA000000306{standard:02X}{name:04X}00000000")
+
         self.assertEqual(ccid.classify_atr(atr(0x03, 0x0001)), ("iso14443a", 0x08))
         self.assertEqual(ccid.classify_atr(atr(0x03, 0x0003)), ("iso14443a", 0x00))
         self.assertEqual(ccid.classify_atr(atr(0x0B, 0x0000))[0], "iso15693")
@@ -118,7 +116,7 @@ class CcidTest(unittest.TestCase):
         self.assertEqual(ccid.classify_atr(bytes.fromhex("3B9F958131FE9F006576")), (None, None))
 
 
-class FakeAcr122uSlot(object):
+class FakeAcr122uSlot:
     """An ACR122U with an NTAG216: READ BINARY fails from page 44 on, the
     PN532 passthrough works everywhere."""
 
@@ -133,10 +131,10 @@ class FakeAcr122uSlot(object):
             page, length = cmd[3], cmd[4]
             if page >= 44:
                 return b"\x6a\x82"
-            return self.memory[page * 4:page * 4 + length] + ok
+            return self.memory[page * 4 : page * 4 + length] + ok
         if cmd[:8] == b"\xff\x00\x00\x00\x04\xd4\x42\x30":
             page = cmd[8]
-            return b"\xd5\x43\x00" + self.memory[page * 4:page * 4 + 16] + ok
+            return b"\xd5\x43\x00" + self.memory[page * 4 : page * 4 + 16] + ok
         return b"\x6d\x00"
 
 
@@ -144,28 +142,33 @@ class Acr122uTest(unittest.TestCase):
     def test_ntag216_beyond_page_44(self):
         from helpers import mime_record, type2_tag
         from lanetag import decoders
-        payload = (b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'
-                   b'"color_hex":"0022FF","min_temp":"190","max_temp":"230",'
-                   b'"bed_min_temp":"50","bed_max_temp":"60"}')
+
+        payload = (
+            b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'
+            b'"color_hex":"0022FF","min_temp":"190","max_temp":"230",'
+            b'"bed_min_temp":"50","bed_max_temp":"60"}'
+        )
         image = type2_tag(mime_record("application/json", payload), pages=231).memory
         atr = bytes.fromhex("3B8F8001804F0CA000000306030003000000006A")
         session = ccid.CcidSession(FakeAcr122uSlot(image), atr)
         tag = base.read_type2(session, "fake")
         filament, _ = decoders.decode(tag)
-        self.assertEqual((filament.fmt, filament.brand, filament.material, filament.color),
-                         ("OpenSpool", "SUNLU", "PLA", "0022FF"))
+        self.assertEqual(
+            (filament.fmt, filament.brand, filament.material, filament.color),
+            ("OpenSpool", "SUNLU", "PLA", "0022FF"),
+        )
         # Stops after the NDEF message instead of reading all 231 pages.
         self.assertLess(len(tag.memory), 300)
 
 
-class FakeAcr122uMifare(object):
+class FakeAcr122uMifare:
     """ACR122U with a MIFARE Classic card: PC/SC auth always fails (like the
     real reader once the card is halted), the PN532 passthrough works."""
 
     def __init__(self, uid, memory, keys_a):
         self.uid = uid
         self.memory = memory
-        self.keys_a = keys_a          # sector -> key
+        self.keys_a = keys_a  # sector -> key
         self.authed = None
         self.halted = False
 
@@ -194,7 +197,7 @@ class FakeAcr122uMifare(object):
                     self.halted = True
                     return b"\xd5\x41\x14" + ok
                 if op == 0x30 and self.authed == block // 4:
-                    return b"\xd5\x41\x00" + self.memory[block * 16:block * 16 + 16] + ok
+                    return b"\xd5\x41\x00" + self.memory[block * 16 : block * 16 + 16] + ok
             return b"\xd5\x41\x01" + ok
         return b"\x6d\x00"
 
@@ -203,13 +206,14 @@ class Acr122uMifareTest(unittest.TestCase):
     def test_snapmaker_tag_through_pn532(self):
         from lanetag import decoders
         from lanetag.decoders import vendors
+
         uid = bytes.fromhex("012772F0")
         keyset = vendors.snapmaker_keysets(uid, {})[0]
         memory = bytearray(1024)
         memory[16:25] = b"Snapmaker"
-        memory[66] = 1              # PLA
-        memory[68] = 4              # Silk
-        memory[72] = 1              # one color
+        memory[66] = 1  # PLA
+        memory[68] = 4  # Silk
+        memory[72] = 1  # one color
         memory[80:83] = b"\x12\x34\x56"
         memory[128:130] = (175).to_bytes(2, "little")
         memory[130:132] = (500).to_bytes(2, "little")
@@ -220,9 +224,17 @@ class Acr122uMifareTest(unittest.TestCase):
         tag = base.read_mifare_classic(session, decoders.mifare_keysets(uid, {}))
         self.assertEqual(tag.sectors_read, set(range(16)))
         filament, _ = decoders.decode(tag)
-        self.assertEqual((filament.fmt, filament.material, filament.modifiers, filament.color,
-                          filament.weight, filament.diameter),
-                         ("Snapmaker", "PLA", ["Silk"], "123456", 500, 1.75))
+        self.assertEqual(
+            (
+                filament.fmt,
+                filament.material,
+                filament.modifiers,
+                filament.color,
+                filament.weight,
+                filament.diameter,
+            ),
+            ("Snapmaker", "PLA", ["Silk"], "123456", 500, 1.75),
+        )
         self.assertEqual(filament.manufactured, "2026-03-12")
 
 
@@ -257,7 +269,7 @@ class FakeAcr122uReaderSlot(FakeAcr122uMifare):
     def apdu(self, cmd):
         if self.gone:
             if cmd[5:7] == b"\xd4\x4a":
-                return b"\xd5\x4b\x00\x90\x00"     # no target
+                return b"\xd5\x4b\x00\x90\x00"  # no target
             return b"\x63\x00"
         resp = FakeAcr122uMifare.apdu(self, cmd)
         if cmd[5:7] == b"\xd4\x40" and cmd[8] in (0x60, 0x61) and resp[2] == 0x00:
@@ -270,12 +282,16 @@ class FakeAcr122uReaderSlot(FakeAcr122uMifare):
 class Acr122uBeepTest(unittest.TestCase):
     def reader(self, leave_after=None):
         from lanetag import decoders
+
         uid = bytes.fromhex("40F7EA3E")
         keyset = decoders.mifare_keysets(uid, {})
         snapmaker = [k for k in keyset if k.name == "Snapmaker"][0]
-        slot = FakeAcr122uReaderSlot(uid, bytes(1024), {s: snapmaker.keys_a[s] for s in range(16)},
-                                     leave_after)
-        device = type("Device", (), {"vid": 0x072F, "pid": 0x2200, "describe": lambda self: "ACR122U"})()
+        slot = FakeAcr122uReaderSlot(
+            uid, bytes(1024), {s: snapmaker.keys_a[s] for s in range(16)}, leave_after
+        )
+        device = type(
+            "Device", (), {"vid": 0x072F, "pid": 0x2200, "describe": lambda self: "ACR122U"}
+        )()
         reader = ccid.CcidReader(device, lambda u: decoders.mifare_keysets(u, {}))
         reader.handle = object()
         reader.slots = [slot]
@@ -288,7 +304,7 @@ class Acr122uBeepTest(unittest.TestCase):
         self.assertEqual(len(tag.sectors_read), 16)
         self.assertFalse(tag.incomplete)
         self.assertEqual(slot.escapes, [ccid.ACR122U_BEEP_DONE])
-        self.assertIsNone(reader.poll())    # still the same card
+        self.assertIsNone(reader.poll())  # still the same card
 
     def test_tag_leaving_mid_read(self):
         reader, slot = self.reader(leave_after=3)
@@ -313,7 +329,7 @@ class DetectMatchTest(unittest.TestCase):
         opened = []
         original = ccid.CcidReader
 
-        class OpenedReader(object):
+        class OpenedReader:
             def __init__(self, device, keysets):
                 self.device = device
 
@@ -325,15 +341,19 @@ class DetectMatchTest(unittest.TestCase):
         return detect.open_reader(**kwargs)
 
     def test_acr1552u_matches_a_product_string_without_the_u(self):
-        device = type("Device", (), {
-            "interfaces": [type("Interface", (), {"cls": ccid.CCID_CLASS, "number": 0})()],
-            "describe": lambda self: "ACS ACR1552 (072f:2303)",
-        })()
+        device = type(
+            "Device",
+            (),
+            {
+                "interfaces": [type("Interface", (), {"cls": ccid.CCID_CLASS, "number": 0})()],
+                "describe": lambda self: "ACS ACR1552 (072f:2303)",
+            },
+        )()
         reader = self.open_reader_with([device], kind="acr1552u")
         self.assertIs(reader.device, device)
 
 
-class FakePort(object):
+class FakePort:
     def __init__(self, replies):
         self.replies = list(replies)
         self.written = []
@@ -354,8 +374,12 @@ class FakePort(object):
 
 def pn532_frame(body):
     body = b"\xd5" + body
-    return (b"\x00\x00\xff" + bytes([len(body), (-len(body)) & 0xFF]) + body
-            + bytes([(-sum(body)) & 0xFF, 0x00]))
+    return (
+        b"\x00\x00\xff"
+        + bytes([len(body), (-len(body)) & 0xFF])
+        + body
+        + bytes([(-sum(body)) & 0xFF, 0x00])
+    )
 
 
 class Pn532Test(unittest.TestCase):
@@ -369,8 +393,9 @@ class Pn532Test(unittest.TestCase):
 
     def test_garbage_before_frame(self):
         port = FakePort([b"\x00\xff\x12" + pn532._ACK + b"\x00" + pn532_frame(b"\x4b\x00")])
-        self.assertEqual(pn532.Pn532(port).command(pn532.CMD_IN_LIST_PASSIVE_TARGET, b"\x01\x00"),
-                         b"\x00")
+        self.assertEqual(
+            pn532.Pn532(port).command(pn532.CMD_IN_LIST_PASSIVE_TARGET, b"\x01\x00"), b"\x00"
+        )
 
     def test_wake_sends_sam_configuration_with_wakeup(self):
         # A PN532 fresh from power-up only answers SAMConfiguration, and only
@@ -379,7 +404,7 @@ class Pn532Test(unittest.TestCase):
         pn532.Pn532(port).wake()
         frame = port.written[-1]
         self.assertTrue(frame.startswith(pn532._WAKEUP))
-        self.assertEqual(frame[len(pn532._WAKEUP) + 5:len(pn532._WAKEUP) + 7], b"\xd4\x14")
+        self.assertEqual(frame[len(pn532._WAKEUP) + 5 : len(pn532._WAKEUP) + 7], b"\xd4\x14")
 
     def test_no_ack(self):
         port = FakePort([b""])
@@ -387,7 +412,7 @@ class Pn532Test(unittest.TestCase):
             pn532.Pn532(port).command(pn532.CMD_GET_FIRMWARE_VERSION, timeout=0.05)
 
 
-class FakeRc522Bridge(object):
+class FakeRc522Bridge:
     """An MFRC522 behind the USB bridge's TRANSFER command, with one card:
     an NTAG with a 7-byte UID (two cascade levels) that also answers MIFARE
     authentication with KEY."""
@@ -473,6 +498,7 @@ class FakeRc522Bridge(object):
     def _card(self, frame):
         def crc(data):
             return data + rc522.crc_a(data)
+
         uid = self.uid
         cl1 = b"\x88" + uid[:3]
         cl2 = uid[3:7]
@@ -484,7 +510,7 @@ class FakeRc522Bridge(object):
                 return crc(bytes([sak]))
         if len(frame) == 4 and frame[0] == 0x30 and frame == crc(frame[:2]):
             page = frame[1]
-            return crc(bytes(self.memory[page * 4:page * 4 + 16]))
+            return crc(bytes(self.memory[page * 4 : page * 4 + 16]))
         return None
 
 
@@ -504,8 +530,11 @@ class Rc522Test(unittest.TestCase):
     def test_reads_ntag(self):
         from helpers import mime_record, type2_tag
         from lanetag import decoders
-        payload = (b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'
-                   b'"color_hex":"0022FF","min_temp":"190","max_temp":"230"}')
+
+        payload = (
+            b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'
+            b'"color_hex":"0022FF","min_temp":"190","max_temp":"230"}'
+        )
         image = type2_tag(mime_record("application/json", payload), uid=self.UID).memory
         reader = rc522.Rc522Reader(FakeRc522Bridge(image, self.UID))
         reader.open()
@@ -513,8 +542,9 @@ class Rc522Test(unittest.TestCase):
         tag = reader.poll()
         self.assertEqual(tag.uid, self.UID)
         filament, _ = decoders.decode(tag)
-        self.assertEqual((filament.fmt, filament.brand, filament.color),
-                         ("OpenSpool", "SUNLU", "0022FF"))
+        self.assertEqual(
+            (filament.fmt, filament.brand, filament.color), ("OpenSpool", "SUNLU", "0022FF")
+        )
         # The same card again is not read twice; the field is off between polls.
         self.assertIsNone(reader.poll())
         self.assertEqual(reader.transport.regs[rc522.REG_TX_CONTROL] & 0x03, 0)

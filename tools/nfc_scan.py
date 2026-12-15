@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """Read tags without Klipper, to check a reader and see what a tag holds.
 
-Over SSH, on Zmod (AD5X, Creator 5):
-    chroot /usr/data/.mod/.zmod python3 \\
-        /opt/config/mod_data/plugins/lanetag_klipper/tools/nfc_scan.py --raw
-On Kiln OS:
-    python3 /data/ad5x/plugins/lanetag_klipper/tools/nfc_scan.py --raw
+Over SSH, as the user Klipper runs as:
+    python3 <clone>/tools/nfc_scan.py --raw
 
 Stop Klipper's use of the reader first (NFC_DISABLE is not enough: the
-plugin keeps the reader open), e.g. DISABLE_PLUGIN name=lanetag_klipper, or run
-this before enabling the plugin. As root it reaches USB readers without
-Kiln's root hook.
+plugin keeps the reader open), e.g. NFC_DISABLE, or run this before
+enabling the plugin.
 """
 
 import argparse

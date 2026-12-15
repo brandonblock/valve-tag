@@ -3,8 +3,7 @@ configured once, in Moonraker. Blocking calls; run them off the reactor.
 
 Tags are matched to spools by UID in Spoolman's own tag list (0.27 and
 later), the spool's "card_uids" extra field (comma-separated hex, the
-convention zmod_afclite and the Snapmaker U1 SpoolLink apps use) or
-nfc2klipper's "nfc_id" field."""
+convention the SpoolLink-style apps use) or nfc2klipper's "nfc_id" field."""
 
 import json
 import logging
@@ -27,8 +26,16 @@ TIMEOUT = 30.0
 LOGGER = logging.getLogger("lanetag_klipper")
 
 DENSITY = {
-    "PLA": 1.24, "PETG": 1.27, "ABS": 1.04, "ASA": 1.07, "TPU": 1.21,
-    "PA": 1.14, "PC": 1.20, "PCTG": 1.23, "PVA": 1.23, "HIPS": 1.04,
+    "PLA": 1.24,
+    "PETG": 1.27,
+    "ABS": 1.04,
+    "ASA": 1.07,
+    "TPU": 1.21,
+    "PA": 1.14,
+    "PC": 1.20,
+    "PCTG": 1.23,
+    "PVA": 1.23,
+    "HIPS": 1.04,
     "PP": 0.90,
 }
 
@@ -59,15 +66,23 @@ def _extra_text(spool, field):
 
 def linked_uids(spool):
     """UIDs in Spoolman's own tag list (0.27 and later)."""
-    return [u for u in (normalize_uid(t.get("uid") or "") for t in spool.get("tags") or []
-                        if isinstance(t, dict)) if u]
+    return [
+        u
+        for u in (
+            normalize_uid(t.get("uid") or "")
+            for t in spool.get("tags") or []
+            if isinstance(t, dict)
+        )
+        if u
+    ]
 
 
 def card_uids(spool):
-    """UIDs in the spool's card_uids field only: the one PAXX SpoolLink and
-    zmod_afclite read, so a UID only in the tag list is not enough there."""
-    return [u for u in (normalize_uid(u) for u in _extra_text(spool, CARD_UIDS_FIELD).split(","))
-            if u]
+    """UIDs in the spool's card_uids field only: the one the SpoolLink-style
+    apps read, so a UID only in the tag list is not enough there."""
+    return [
+        u for u in (normalize_uid(u) for u in _extra_text(spool, CARD_UIDS_FIELD).split(",")) if u
+    ]
 
 
 def spool_uids(spool):
@@ -83,8 +98,12 @@ def is_bound(spool, uid):
     return uid in card_uids(spool) and ("tags" not in spool or uid in linked_uids(spool))
 
 
-TAG_KIND_FORMATS = {"type2": "ntag", "mifare_classic": "mifare_classic",
-                    "type4": "type4", "type5": "iso15693"}
+TAG_KIND_FORMATS = {
+    "type2": "ntag",
+    "mifare_classic": "mifare_classic",
+    "type4": "type4",
+    "type5": "iso15693",
+}
 
 
 def tag_format(kind, filament):
@@ -105,7 +124,7 @@ def spool_title(spool):
         for word in str(part or "").split():
             if word.lower() not in (w.lower() for w in words):
                 words.append(word)
-    return " ".join(words) or "spool %s" % spool.get("id")
+    return " ".join(words) or f"spool {spool.get('id')}"
 
 
 def orca_filament_id(spool):
@@ -134,7 +153,7 @@ def spool_color(spool):
     return None
 
 
-class Spoolman(object):
+class Spoolman:
     def __init__(self, moonraker_url):
         self.url = moonraker_url.rstrip("/") + "/server/spoolman/proxy"
 
@@ -145,28 +164,31 @@ class Spoolman(object):
         if body is not None:
             payload["body"] = body
         request = urllib.request.Request(
-            self.url, data=json.dumps(payload).encode(), method="POST",
-            headers={"Content-Type": "application/json"})
+            self.url,
+            data=json.dumps(payload).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                 reply = json.load(response)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                raise SpoolmanError("Moonraker has no [spoolman] section")
-            raise SpoolmanError("Moonraker answered HTTP %d" % exc.code)
+                raise SpoolmanError("Moonraker has no [spoolman] section") from exc
+            raise SpoolmanError(f"Moonraker answered HTTP {int(exc.code)}") from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            raise SpoolmanError("Moonraker unreachable: %s" % exc)
+            raise SpoolmanError(f"Moonraker unreachable: {exc}") from exc
         result = reply.get("result") or {}
         error = result.get("error")
         if error:
             message = error.get("message") if isinstance(error, dict) else error
-            raise SpoolmanError("Spoolman: %s" % message)
+            raise SpoolmanError(f"Spoolman: {message}")
         return result.get("response")
 
     def get_spool(self, spool_id):
-        spool = self.request("GET", "/v1/spool/%d" % int(spool_id))
+        spool = self.request("GET", f"/v1/spool/{int(spool_id)}")
         if not isinstance(spool, dict) or "id" not in spool:
-            raise SpoolmanError("Spoolman has no spool %s" % spool_id)
+            raise SpoolmanError(f"Spoolman has no spool {spool_id}")
         return spool
 
     def find_spool_by_uid(self, uid):
@@ -190,15 +212,20 @@ class Spoolman(object):
         for spool in self.request("GET", "/v1/spool", {"allow_archived": "false"}) or []:
             spool_filament = spool.get("filament") or {}
             vendor = str((spool_filament.get("vendor") or {}).get("name") or "").lower()
-            if vendor == brand and str(spool_filament.get("material") or "").upper() == material                     and spool_color(spool) == color:
+            if (
+                vendor == brand
+                and str(spool_filament.get("material") or "").upper() == material
+                and spool_color(spool) == color
+            ):
                 found.append(spool)
         return found
 
     def ensure_card_field(self):
         fields = self.request("GET", "/v1/field/spool") or []
         if not any(f.get("key") == CARD_UIDS_FIELD for f in fields):
-            self.request("POST", "/v1/field/spool/" + CARD_UIDS_FIELD,
-                         body=CARD_UIDS_FIELD_DEFINITION)
+            self.request(
+                "POST", "/v1/field/spool/" + CARD_UIDS_FIELD, body=CARD_UIDS_FIELD_DEFINITION
+            )
 
     def link_tag(self, spool, uid, fmt=None):
         """Link uid in Spoolman's own tag list, where Spoolman has one (its
@@ -211,7 +238,7 @@ class Spoolman(object):
         if fmt:
             body["format"] = fmt
         try:
-            self.request("POST", "/v1/spool/%d/tag" % spool["id"], body=body)
+            self.request("POST", f"/v1/spool/{int(spool['id'])}/tag", body=body)
         except SpoolmanError as exc:
             LOGGER.info("lanetag_klipper: tag %s not linked to spool %s: %s", uid, spool["id"], exc)
 
@@ -221,22 +248,31 @@ class Spoolman(object):
         uid = normalize_uid(uid)
         if not uid:
             return spool
-        # A UID already in card_uids (written by an older LaneTag for Klipper or by
-        # zmod_afclite) still gets linked in the tag list.
+        # A UID already in card_uids (written by an older LaneTag for
+        # Klipper or another app) still gets linked in the tag list.
         self.link_tag(spool, uid, fmt)
         if uid in card_uids(spool):
             return spool
         self.ensure_card_field()
         for other in self.request("GET", "/v1/spool", {"allow_archived": "true"}) or []:
             if other.get("id") != spool["id"] and uid in spool_uids(other):
-                remaining = [u for u in _extra_text(other, CARD_UIDS_FIELD).split(",")
-                             if normalize_uid(u) and normalize_uid(u) != uid]
-                self.request("PATCH", "/v1/spool/%d" % other["id"], body={
-                    "extra": {CARD_UIDS_FIELD: json.dumps(",".join(remaining))}})
+                remaining = [
+                    u
+                    for u in _extra_text(other, CARD_UIDS_FIELD).split(",")
+                    if normalize_uid(u) and normalize_uid(u) != uid
+                ]
+                self.request(
+                    "PATCH",
+                    f"/v1/spool/{int(other['id'])}",
+                    body={"extra": {CARD_UIDS_FIELD: json.dumps(",".join(remaining))}},
+                )
         uids = [u for u in _extra_text(spool, CARD_UIDS_FIELD).split(",") if normalize_uid(u)]
         uids.append(uid)
-        return self.request("PATCH", "/v1/spool/%d" % spool["id"], body={
-            "extra": {CARD_UIDS_FIELD: json.dumps(",".join(uids))}})
+        return self.request(
+            "PATCH",
+            f"/v1/spool/{int(spool['id'])}",
+            body={"extra": {CARD_UIDS_FIELD: json.dumps(",".join(uids))}},
+        )
 
     def create_spool(self, filament, uid, fmt=None):
         """Vendor, filament and spool for a decoded tag, reusing an existing
@@ -245,17 +281,25 @@ class Spoolman(object):
         if filament.brand:
             vendors = self.request("GET", "/v1/vendor", {"name": filament.brand}) or []
             match = [v for v in vendors if str(v.get("name", "")).lower() == filament.brand.lower()]
-            vendor = match[0] if match else self.request(
-                "POST", "/v1/vendor", body={"name": filament.brand})
+            vendor = (
+                match[0]
+                if match
+                else self.request("POST", "/v1/vendor", body={"name": filament.brand})
+            )
             vendor_id = vendor["id"]
-        name = filament.name or " ".join([filament.material or ""] + list(filament.modifiers)).strip()
+        name = (
+            filament.name or " ".join([filament.material or ""] + list(filament.modifiers)).strip()
+        )
         query = {"material": filament.material or ""}
         if vendor_id is not None:
             query["vendor.id"] = vendor_id
         if filament.color:
             query["color_hex"] = filament.color
-        existing = [f for f in self.request("GET", "/v1/filament", query) or []
-                    if (f.get("name") or "") == name]
+        existing = [
+            f
+            for f in self.request("GET", "/v1/filament", query) or []
+            if (f.get("name") or "") == name
+        ]
         if existing:
             spool_filament = existing[0]
         else:
