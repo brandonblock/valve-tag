@@ -346,6 +346,14 @@ class KlipperPlatform:
             return "unloaded"
         return None
 
+    def restore_assignment(self):
+        """Re-derive an assignment from persisted state after a restart,
+        for platforms whose assignment outlives one. Returns (False, None)
+        when there is nothing persisted to arm, else (True, event): True
+        re-arms the plugin's assignment, and the event (usually "unloaded")
+        clears the assignment at once instead of waiting for a drop."""
+        return (False, None)
+
     def clear_assignment(self, label, respond, run_gcode):
         """Drop the spool assignment (NFC_CLEAR, lifecycle events). The
         preset or slot state stays; only the Spoolman side clears."""

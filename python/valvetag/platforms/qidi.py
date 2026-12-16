@@ -54,6 +54,8 @@ class QidiPlatform(KlipperPlatform):
         self.filament_db = config.get("filament_db", FILAMENT_DB)
         self._catalog = None
         self.filament_id = None  # last ID written to slot 16
+        self._restore_probe = 0
+        self._restore_spent = False
 
     def catalog(self):
         """QIDI's filament catalog, {} when it cannot be read."""
@@ -114,6 +116,39 @@ class QidiPlatform(KlipperPlatform):
             return None
         return "edited" if str(saved).strip("'\"") != self.filament_id else None
 
+    def restore_assignment(self):
+        """Arm the unload auto-clear across a restart: VO's slot 16 binding
+        survives one in save_variables (and keeps attributing usage), while
+        the plugin's assignment flag does not. Returns (True, None) once
+        armed, (False, None) when there is no persisted binding (or VO's
+        Box path owns the slots), and (True, "unloaded") when the binding
+        is in force but the sensor read empty on two consecutive checks:
+        the unload happened while klippy was down. Without a sensor, never
+        arm; one empty boot sample alone stays pending until the next. The
+        unload fires once per load: a save on VO's side that lags (or
+        fails) cannot re-fire the clear every poll."""
+        if not self.vo_spoolman() or self.sensor is None:
+            return (False, None)
+        variables = (
+            getattr(self.printer.lookup_object("save_variables", None), "allVariables", None) or {}
+        )
+        if variables.get("enable_box") == 1:
+            return (False, None)
+        if not (variables.get("vo_spoolman_spools") or {}).get("slot16"):
+            self._restore_probe = 0
+            return (False, None)
+        if self._loaded():
+            self._restore_probe = 0
+            self._restore_spent = False
+            return (True, None)
+        if self._restore_spent:
+            return (False, None)
+        self._restore_probe += 1
+        if self._restore_probe < 2:
+            return (False, None)
+        self._restore_spent = True
+        return (True, "unloaded")
+
     def clear_assignment(self, label, respond, run_gcode):
         if self.vo_spoolman():
             run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL=0")
@@ -143,6 +178,8 @@ class QidiPlatform(KlipperPlatform):
         material = scan.material() or ""
         color = normalize_color(scan.color()) or ""
         self.current = {"material": material, "color": color}
+        self._restore_probe = 0
+        self._restore_spent = False
         core._write_lane_data(1, core._lane_info(scan, material or None, color or None))
         self.filament_id = self.qidi_id(scan)
         if self.filament_id is None:

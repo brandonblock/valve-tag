@@ -894,11 +894,24 @@ class ValvetagKlipper:
         from a G-code handler (a plain run_script nested in a command
         wedges the script runner)."""
         if reason is None:
-            if not self.assigned or self._printing():
-                return
-            reason = self.platform.state_event(True)
+            if not self.assigned and not self._printing():
+                # A restart forgets the in-memory assignment; a platform
+                # whose assignment is persisted re-arms here (and may
+                # report the unload that happened while klippy was down).
+                # Not every platform roots at KlipperPlatform, so the hook
+                # is optional (like disconnect).
+                restore = getattr(self.platform, "restore_assignment", None)
+                if restore is not None:
+                    armed, event = restore()
+                    if armed:
+                        self.assigned = True
+                        reason = event
             if not reason:
-                return
+                if not self.assigned or self._printing():
+                    return
+                reason = self.platform.state_event(True)
+                if not reason:
+                    return
         slots = self._slots()
         label = self._slot_label(slots, 1) if slots["slots"] else "the printer"
 

@@ -267,6 +267,122 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertTrue(plugin.assigned)
         self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
 
+    # Restarts: VO's slot 16 binding survives klippy restarts in
+    # save_variables; the plugin's in-memory assignment does not. The
+    # lifecycle poll must re-derive the assignment from the persisted
+    # binding, or an unload after a restart never clears.
+
+    def make_restart_plugin(self, save_values, loaded=True):
+        plugin, gcode, webhooks = self.make_plugin(vo=True, save_values=save_values)
+        sensor = plugin.printer.objects["filament_switch_sensor filament_switch_sensor"]
+        if not loaded:
+            sensor.runout_helper = type("H", (), {"filament_present": False})()
+        return plugin, gcode, webhooks
+
+    def unload(self, plugin):
+        sensor = plugin.printer.objects["filament_switch_sensor filament_switch_sensor"]
+        sensor.runout_helper = type("H", (), {"filament_present": False})()
+
+    def test_restart_arms_the_unload_clear(self):
+        # Bound before the restart, filament still loaded at boot: the
+        # unload after the restart must clear through VO with no new tap.
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"filament_slot16": "'QFG90'", "vo_spoolman_spools": {"slot16": 9}}
+        )
+        plugin._lifecycle_check()  # arms; filament in
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.unload(plugin)
+        plugin._lifecycle_check()
+        self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.assertFalse(plugin.assigned)
+        self.assertTrue(any("filament unloaded" in m for m in gcode.info))
+
+    def test_restart_after_the_unload_clears_at_once(self):
+        # The unload happened while klippy was down: empty sensor with the
+        # binding in force at boot. Two ticks, so one empty boot sample
+        # does not clear on its own.
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"vo_spoolman_spools": {"slot16": 9}}, loaded=False
+        )
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        plugin._lifecycle_check()
+        self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.assertFalse(plugin.assigned)
+
+    def test_no_persisted_binding_stays_disarmed(self):
+        plugin, gcode, _ = self.make_restart_plugin({}, loaded=False)
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.assertFalse(plugin.assigned)
+
+    def test_box_mode_leaves_bindings_to_vo(self):
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"vo_spoolman_spools": {"slot16": 9}, "enable_box": 1}, loaded=False
+        )
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+
+    def test_manual_clear_stays_disarmed(self):
+        # NFC_CLEAR zeroed the persisted binding (VO saves on SPOOL=0); the
+        # ticks after it must not re-arm from the preset.
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"filament_slot16": "'QFG90'", "vo_spoolman_spools": {"slot16": 9}}
+        )
+        plugin._lifecycle_check()  # arms from the binding
+        self.assertTrue(plugin.assigned)
+        gcode.commands["NFC_CLEAR"](base.FakeGcmd())
+        variables = plugin.printer.objects["save_variables"].allVariables
+        variables["vo_spoolman_spools"] = {}  # VO's SAVE_VARIABLE side effect
+        gcode.scripts.clear()
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.assertFalse(plugin.assigned)
+
+    def test_restored_unload_fires_once(self):
+        # A VO save that lags (or fails) cannot re-fire the clear every
+        # poll: the unload releases once, a fresh load or tap re-arms.
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"vo_spoolman_spools": {"slot16": 9}}, loaded=False
+        )
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertEqual(gcode.scripts.count("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0"), 1)
+        plugin._lifecycle_check()
+        self.assertEqual(gcode.scripts.count("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0"), 1)
+        self.assertFalse(plugin.assigned)
+
+    def test_without_a_sensor_the_binding_never_arms(self):
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"vo_spoolman_spools": {"slot16": 9}}, loaded=False
+        )
+        plugin.platform.sensor = None
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        self.assertFalse(plugin.assigned)
+
+    def test_restored_clear_waits_out_a_print(self):
+        # A boot into a power-loss-resumed print: nothing clears while
+        # printing, the unload clears once the printer is idle again.
+        plugin, gcode, _ = self.make_restart_plugin(
+            {"vo_spoolman_spools": {"slot16": 9}}, loaded=False
+        )
+        stats = type("S", (), {"get_status": lambda self, t: {"state": "printing"}})()
+        plugin.printer.objects["print_stats"] = stats
+        plugin._lifecycle_check()
+        plugin._lifecycle_check()
+        self.assertNotIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
+        plugin.printer.objects["print_stats"] = type(
+            "S", (), {"get_status": lambda self, t: {"state": "standby"}}
+        )()
+        plugin._lifecycle_check()  # pending: one empty sample
+        plugin._lifecycle_check()  # still empty: the unload
+        self.assertEqual(gcode.scripts.count("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

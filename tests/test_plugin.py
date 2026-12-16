@@ -198,6 +198,13 @@ class PluginTest(unittest.TestCase):
         plugin._handle_scan(scan)
         return scan
 
+    def test_lifecycle_check_without_an_assignment_is_quiet(self):
+        # The restore hook is optional (the base platform opts out); an
+        # unassigned tick stays a no-op there.
+        plugin, _, _ = make_plugin()
+        plugin._lifecycle_check()
+        self.assertFalse(plugin.assigned)
+
     def test_ignored_while_printing(self):
         plugin, gcode, objects = make_plugin()
 
