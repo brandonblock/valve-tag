@@ -10,14 +10,17 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 [ "$(id -u)" -ne 0 ] || die "run as the user Klipper runs as, not root"
 KLIPPER_DIR="$(klipper_tree)"
 
-msg "Disabling and removing the reconcile unit"
+msg "Disabling and removing the reconcile and update-watch units"
 run_root systemctl disable --now "${UNIT}" 2> /dev/null || true
-# An older install's unit goes too.
+run_root systemctl disable --now "${WATCH_PATH}" 2> /dev/null || true
+# Older installs' units go too.
 run_root systemctl disable --now lanetag-qidi-reconcile.service 2> /dev/null || true
 if [ -n "${VALVETAG_SANDBOX:-}" ]; then
-    rm -f "${UNIT_DIR}/${UNIT}" "${UNIT_DIR}/lanetag-qidi-reconcile.service"
+    rm -f "${UNIT_DIR}/${UNIT}" "${UNIT_DIR}/${WATCH_PATH}" "${UNIT_DIR}/${WATCH_SERVICE}" \
+        "${UNIT_DIR}/lanetag-qidi-reconcile.service"
 else
-    run_root rm -f "${UNIT_DIR}/${UNIT}" "${UNIT_DIR}/lanetag-qidi-reconcile.service"
+    run_root rm -f "${UNIT_DIR}/${UNIT}" "${UNIT_DIR}/${WATCH_PATH}" "${UNIT_DIR}/${WATCH_SERVICE}" \
+        "${UNIT_DIR}/lanetag-qidi-reconcile.service"
 fi
 run_root systemctl daemon-reload
 

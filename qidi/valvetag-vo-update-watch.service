@@ -1,0 +1,14 @@
+# valve-tag: the oneshot the watch path triggers. Rate-limited so an
+# updater's file churn cannot thrash the reconcile; every run is
+# idempotent.
+[Unit]
+Description=valve-tag: reconcile after a Valve Oil klipper tree update
+StartLimitIntervalSec=120
+StartLimitBurst=9
+
+[Service]
+Type=oneshot
+Environment=REPO_DIR=@REPO_DIR@
+Environment=PRINTER_DATA=@PRINTER_DATA@
+Environment=KLIPPER_DIR=@KLIPPER_DIR@
+ExecStart=@REPO_DIR@/qidi/update-watch.sh

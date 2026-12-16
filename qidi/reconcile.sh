@@ -40,12 +40,15 @@ strip_old_moonraker_include
 render_update_conf
 add_moonraker_include
 
-msg "Rendering the reconcile unit (${UNIT})"
-render_unit
+msg "Rendering the reconcile and update-watch units"
+render_unit "$UNIT"
+render_unit "$WATCH_PATH"
+render_unit "$WATCH_SERVICE"
 run_root systemctl disable --now lanetag-qidi-reconcile.service > /dev/null 2>&1 || true
 run_root rm -f "${UNIT_DIR}/lanetag-qidi-reconcile.service"
 run_root systemctl daemon-reload
 run_root systemctl enable "${UNIT}" > /dev/null 2>&1 || true
+run_root systemctl enable --now "$WATCH_PATH" > /dev/null 2>&1 || true
 
 msg "Giving Klipper access to USB readers"
 run_root rm -f /etc/udev/rules.d/99-lanetag-klipper.rules

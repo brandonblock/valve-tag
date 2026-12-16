@@ -118,6 +118,25 @@ class Sandbox:
         for link in links or INSTALLED_LINKS:
             os.remove(self.dir + "/" + link)
 
+    def run_watch(self, **extra):
+        env = dict(
+            os.environ,
+            HOME=self.dir,
+            REPO_DIR=REPO,
+            PRINTER_DATA=self.dir + "/printer_data",
+            UNIT_DIR=self.dir + "/systemd",
+            VO_LAUNCHER=self.dir + "/bin/vo_klipper_launch.py",
+            VO_KLIPPER_DIR=self.dir + "/vo-klipper",
+            PATH=self.dir + "/bin:" + os.environ.get("PATH", ""),
+            VALVETAG_SANDBOX="1",
+            VALVETAG_ACTION_LOG=self.dir + "/actions.log",
+        )
+        env.pop("KLIPPER_DIR", None)
+        env.update(extra)
+        return subprocess.run(
+            ["bash", REPO + "/qidi/update-watch.sh"], env=env, capture_output=True, text=True
+        )
+
 
 class QidiInstallTest(unittest.TestCase):
     def setUp(self):
@@ -139,10 +158,30 @@ class QidiInstallTest(unittest.TestCase):
         unit = self.box.read("systemd/valvetag-qidi-reconcile.service")
         self.assertIn("Environment=KLIPPER_DIR=" + self.box.dir + "/vo-klipper", unit)
         self.assertIn("ExecStart=" + REPO + "/qidi/reconcile.sh", unit)
+        watch_path = self.box.read("systemd/valvetag-vo-update-watch.path")
+        self.assertIn("PathChanged=" + self.box.dir + "/vo-klipper", watch_path)
+        self.assertIn("PathChanged=" + self.box.dir + "/vo-klipper/klippy", watch_path)
+        watch_service = self.box.read("systemd/valvetag-vo-update-watch.service")
+        self.assertIn("ExecStart=" + REPO + "/qidi/update-watch.sh", watch_service)
         actions = self.box.read("actions.log")
+        self.assertIn("systemctl enable --now valvetag-vo-update-watch.path", actions)
         self.assertIn("install -m 644 " + REPO + "/qidi/99-valvetag.rules", actions)
         self.assertIn("usermod -aG plugdev", actions)
         self.assertIn("systemctl enable valvetag-qidi-reconcile.service", actions)
+
+    def test_update_watch_restores_a_wiped_link(self):
+        # The VO-updater wipe: the tree swap removes the extras link. The
+        # watch script must re-run the reconcile and put it back within
+        # seconds of the wipe, not at next boot.
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        link = self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"
+        os.remove(link)
+        self.assertFalse(os.path.exists(link))
+        done = self.box.run_watch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.path.realpath(link), REPO + "/qidi/valvetag.py")
+        self.assertIn("Module link missing or stale", done.stdout)
 
     def test_user_already_in_plugdev_skips_usermod(self):
         box = Sandbox()
