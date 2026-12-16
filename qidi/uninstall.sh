@@ -11,6 +11,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 KLIPPER_DIR="$(klipper_tree)"
 
 msg "Disabling and removing the reconcile and update-watch units"
+# A watch oneshot still running would re-create what this script removes.
+run_root systemctl stop "${WATCH_SERVICE}" 2> /dev/null || true
 run_root systemctl disable --now "${UNIT}" 2> /dev/null || true
 run_root systemctl disable --now "${WATCH_PATH}" 2> /dev/null || true
 # Older installs' units go too.

@@ -9,9 +9,9 @@ Before=klipper.service
 
 [Service]
 Type=oneshot
-Environment=REPO_DIR=@REPO_DIR@
-Environment=PRINTER_DATA=@PRINTER_DATA@
-Environment=KLIPPER_DIR=@KLIPPER_DIR@
+Environment="REPO_DIR=@REPO_DIR@"
+Environment="PRINTER_DATA=@PRINTER_DATA@"
+Environment="KLIPPER_DIR=@KLIPPER_DIR@"
 ExecStart=@REPO_DIR@/qidi/reconcile.sh
 
 [Install]

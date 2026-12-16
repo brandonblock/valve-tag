@@ -1,14 +1,15 @@
-# valve-tag: the oneshot the watch path triggers. Rate-limited so an
-# updater's file churn cannot thrash the reconcile; every run is
-# idempotent.
+# valve-tag: the oneshot the watch path triggers. The sleep debounces an
+# updater's file churn: while it runs, new triggers coalesce, so a whole
+# update collapses to a few runs. The platform start-rate limit (10s / 5
+# starts) stays as runaway protection; debounced runs cannot reach it, so
+# the watch never dies mid-update. Every run is idempotent.
 [Unit]
 Description=valve-tag: reconcile after a Valve Oil klipper tree update
-StartLimitIntervalSec=120
-StartLimitBurst=9
 
 [Service]
 Type=oneshot
-Environment=REPO_DIR=@REPO_DIR@
-Environment=PRINTER_DATA=@PRINTER_DATA@
-Environment=KLIPPER_DIR=@KLIPPER_DIR@
+Environment="REPO_DIR=@REPO_DIR@"
+Environment="PRINTER_DATA=@PRINTER_DATA@"
+Environment="KLIPPER_DIR=@KLIPPER_DIR@"
+ExecStartPre=/bin/sleep 3
 ExecStart=@REPO_DIR@/qidi/update-watch.sh

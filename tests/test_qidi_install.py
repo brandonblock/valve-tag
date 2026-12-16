@@ -90,6 +90,19 @@ class Sandbox:
                 'exec /usr/bin/id "$@"\n'
             )
         os.chmod(self.dir + "/bin/id", 0o755)
+        # Host-dependence tripwires: sandboxed scripts must never reach the
+        # machine's real systemd or Moonraker. Any appearance in
+        # host-calls.log is a bypass of the sandbox contract.
+        with open(self.dir + "/bin/systemctl", "w") as handle:
+            handle.write(
+                '#!/bin/sh\nprintf \'systemctl %s\\n\' "$*" >> "$HOME/host-calls.log"\nexit 1\n'
+            )
+        with open(self.dir + "/bin/curl", "w") as handle:
+            handle.write(
+                '#!/bin/sh\nprintf \'curl %s\\n\' "$*" >> "$HOME/host-calls.log"\nexit 0\n'
+            )
+        os.chmod(self.dir + "/bin/systemctl", 0o755)
+        os.chmod(self.dir + "/bin/curl", 0o755)
 
     def run(self, script, **extra):
         env = dict(
@@ -156,7 +169,7 @@ class QidiInstallTest(unittest.TestCase):
         self.assertLess(cfg.index("[include valvetag.cfg]"), cfg.index("SAVE_CONFIG"))
         self.assertLess(cfg.index("[include qidi_user.cfg]"), cfg.index("SAVE_CONFIG"))
         unit = self.box.read("systemd/valvetag-qidi-reconcile.service")
-        self.assertIn("Environment=KLIPPER_DIR=" + self.box.dir + "/vo-klipper", unit)
+        self.assertIn('Environment="KLIPPER_DIR=' + self.box.dir + '/vo-klipper"', unit)
         self.assertIn("ExecStart=" + REPO + "/qidi/reconcile.sh", unit)
         watch_path = self.box.read("systemd/valvetag-vo-update-watch.path")
         self.assertIn("PathChanged=" + self.box.dir + "/vo-klipper", watch_path)
@@ -182,6 +195,92 @@ class QidiInstallTest(unittest.TestCase):
         self.assertTrue(os.path.islink(link))
         self.assertEqual(os.path.realpath(link), REPO + "/qidi/valvetag.py")
         self.assertIn("Module link missing or stale", done.stdout)
+
+    def test_watch_units_survive_an_update_storm(self):
+        # A real VO update churns the tree for a sustained window and every
+        # exit of the oneshot re-checks the paths instantly. The trigger
+        # limit must drop excess fires instead of letting the start rate
+        # limit fail the .path unit (systemd propagates that failure to
+        # path units and ends the watch until next boot), the oneshot
+        # debounces, and the watched set includes klippy/extras: inotify is
+        # not recursive, so an extras-only wipe changes nothing above it.
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        path = self.box.read("systemd/valvetag-vo-update-watch.path")
+        self.assertIn("PathChanged=" + self.box.dir + "/vo-klipper/klippy/extras", path)
+        self.assertIn("TriggerLimitIntervalSec=10s", path)
+        self.assertIn("TriggerLimitBurst=30", path)
+        service = self.box.read("systemd/valvetag-vo-update-watch.service")
+        self.assertIn("ExecStartPre=/bin/sleep 3", service)
+        self.assertNotIn("StartLimitBurst=9", service)
+        self.assertNotIn("StartLimitIntervalSec=120", service)
+
+    def test_update_watch_restarts_halted_klippy_when_idle(self):
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        link = self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"
+        os.remove(link)
+        done = self.box.run_watch(VALVETAG_FAKE_KLIPPY_HALTED="1", VALVETAG_FAKE_PRINT_STATE="idle")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertIn("systemctl restart klipper.service", self.box.read("actions.log"))
+
+    def test_update_watch_never_restarts_a_live_print(self):
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        link = self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"
+        os.remove(link)
+        done = self.box.run_watch(
+            VALVETAG_FAKE_KLIPPY_HALTED="1", VALVETAG_FAKE_PRINT_STATE="printing"
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("a print is live", done.stdout)
+        self.assertNotIn("systemctl restart klipper.service", self.box.read("actions.log"))
+
+    def test_update_watch_blocks_restart_on_unknown_state(self):
+        # Moonraker unreachable mid-update: no state, no restart. The guard
+        # fails closed - a live print with a dead Moonraker stays alive.
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        os.remove(self.box.dir + "/vo-klipper/klippy/extras/valvetag.py")
+        done = self.box.run_watch(VALVETAG_FAKE_KLIPPY_HALTED="1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("systemctl restart klipper.service", self.box.read("actions.log"))
+
+    def test_update_watch_tolerates_a_disassembled_tree(self):
+        # Mid-swap the updater has the tree half-removed; dying there would
+        # fast-fail into the start rate limit and end the watch. Exit 0 and
+        # wait: the path unit re-fires when the tree reappears.
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        link = self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"
+        os.remove(link)
+        os.rename(self.box.dir + "/vo-klipper", self.box.dir + "/vo-klipper.away")
+        done = self.box.run_watch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("waiting for the tree", done.stdout)
+        os.rename(self.box.dir + "/vo-klipper.away", self.box.dir + "/vo-klipper")
+        done = self.box.run_watch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.path.realpath(link), REPO + "/qidi/valvetag.py")
+
+    def test_sandboxed_scripts_never_leave_the_machine(self):
+        # The sandbox contract: no host systemd, no host Moonraker. The
+        # bin/ stubs record any bypass in host-calls.log.
+        self.assertEqual(self.box.run("install.sh").returncode, 0)
+        os.remove(self.box.dir + "/vo-klipper/klippy/extras/valvetag.py")
+        done = self.box.run_watch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        if os.path.exists(self.box.dir + "/host-calls.log"):
+            self.fail(
+                "sandboxed scripts reached host systemd/Moonraker: "
+                + self.box.read("host-calls.log")
+            )
+
+    def test_uninstall_stops_the_watch_service(self):
+        # An in-flight watch oneshot would re-create what uninstall removes.
+        self.box.run("install.sh")
+        done = self.box.run("uninstall.sh")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(
+            "systemctl stop valvetag-vo-update-watch.service", self.box.read("actions.log")
+        )
 
     def test_user_already_in_plugdev_skips_usermod(self):
         box = Sandbox()
@@ -296,7 +395,7 @@ class QidiInstallTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(os.path.islink(self.box.dir + "/klipper/klippy/extras/valvetag.py"))
         unit = self.box.read("systemd/valvetag-qidi-reconcile.service")
-        self.assertIn("Environment=KLIPPER_DIR=" + self.box.dir + "/klipper", unit)
+        self.assertIn('Environment="KLIPPER_DIR=' + self.box.dir + '/klipper"', unit)
 
     def test_reconcile_adopts_an_older_install(self):
         # An ff_nfc- or lanetag_klipper-era install's links, include lines,

@@ -52,6 +52,12 @@ print(json.load(sys.stdin).get("would_run", ""))' 2> /dev/null) || choice=""
 
 print_state() {
     # Moonraker's print_stats state, or "" when Moonraker cannot answer.
+    # The sandbox never leaves the machine: tests seed the answer with
+    # VALVETAG_FAKE_PRINT_STATE.
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
+        printf '%s\n' "${VALVETAG_FAKE_PRINT_STATE:-}"
+        return
+    fi
     curl -s -m 5 "http://127.0.0.1:7125/printer/objects/query?print_stats=state" 2> /dev/null |
         sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p'
 }
@@ -60,6 +66,12 @@ klippy_halted() {
     # True when klippy is down in a way a restart fixes: the unit exited
     # over the missing section (systemd failed), or klippy is held in its
     # own error/shutdown state (Moonraker reports it, unit still active).
+    # The sandbox never queries the host's systemd; tests seed the verdict
+    # with VALVETAG_FAKE_KLIPPY_HALTED.
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
+        [ -n "${VALVETAG_FAKE_KLIPPY_HALTED:-}" ]
+        return
+    fi
     if systemctl is-failed --quiet klipper.service; then
         return 0
     fi
@@ -78,7 +90,8 @@ add_includes() {
         if grep -qxF "[include $old_include]" "$PRINTER_CFG"; then
             cp "$PRINTER_CFG" "${PRINTER_CFG}.valvetag.bak"
             sed "s#^\[include ${old_include//./\\.}\]#[include valvetag.cfg]#" \
-                "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
+                "${PRINTER_CFG}.valvetag.bak" > "${PRINTER_CFG}.valvetag.new"
+            mv "${PRINTER_CFG}.valvetag.new" "$PRINTER_CFG"
         fi
     done
     local include
@@ -88,7 +101,11 @@ add_includes() {
         awk -v inc="$include" -v mark="$SAVE_MARK" '
             !done && index($0, mark) == 1 { print inc; print ""; done = 1 }
             { print }
-            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
+            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.valvetag.bak" \
+            > "${PRINTER_CFG}.valvetag.new"
+        # Same-filesystem rename: a killed run cannot leave printer.cfg
+        # truncated.
+        mv "${PRINTER_CFG}.valvetag.new" "$PRINTER_CFG"
     done
 }
 

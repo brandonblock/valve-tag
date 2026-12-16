@@ -1,6 +1,6 @@
 # valve-tag: watch the Valve Oil klipper tree for updater changes. When
 # VO's auto-update replaces or edits the tree it wipes the valvetag module
-# link; this unit re-runs the reconcile minutes after the update instead of
+# link; this unit re-runs the reconcile seconds after the update instead of
 # at next boot. qidi/install.sh renders the watched paths and enables this
 # unit. The paired .service does the work.
 [Unit]
@@ -9,6 +9,13 @@ Description=valve-tag: watch the Valve Oil klipper tree for updates
 [Path]
 PathChanged=@KLIPPER_DIR@
 PathChanged=@KLIPPER_DIR@/klippy
+PathChanged=@KLIPPER_DIR@/klippy/extras
+# An update churns the watched directories for a sustained window. Drop
+# excess triggers here: if the service start rate limit trips instead, the
+# error propagates to this path unit, it stops watching until restarted,
+# and the watch is silently gone for the rest of the boot.
+TriggerLimitIntervalSec=10s
+TriggerLimitBurst=30
 
 [Install]
 WantedBy=multi-user.target
