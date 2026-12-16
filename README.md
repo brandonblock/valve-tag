@@ -13,8 +13,6 @@ old names move over by themselves (the installer rewrites includes, links
 and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
 commands are unchanged.
 
-> **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
-
 NFC/RFID filament tags for Qidi printers
 running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16
 of the QIDI Box model, via the `qidi` platform. This fork is built and
@@ -116,10 +114,11 @@ spool, and updates lane_data for slicers and screens.
   filament presence drops, and flags a preset changed in the QIDI UI
   without a tag, so usage is not booked against a spool that is gone.
 
-Install: as the user Klipper runs as,
+Install: as the user Klipper runs as, clone this repository (published
+publicly at the fork's first release) and run the installer from it:
 
 ```sh
-cd ~ && git clone https://github.com/DIEHARDave/valve-tag.git
+cd ~ && git clone <repository URL> valve-tag
 bash ~/valve-tag/qidi/install.sh
 ```
 
@@ -175,15 +174,6 @@ spoolman_auto_create: True
 Klipper merges both `[valvetag]` sections, and yours wins.
 
 ## Using it
-
-A Snapmaker spool scanned for the first time. It is not
-in Spoolman yet, so the prompt offers **Add to Spoolman**:
-
-![NFC prompt for a Snapmaker PLA SnapSpeed tag, with slot buttons and an Add to Spoolman button](docs/images/prompt-new-spool.png)
-
-The same spool after adding it, now matched to Spoolman spool 15:
-
-![NFC prompt for the same tag showing Spoolman spool 15 and the slot buttons](docs/images/prompt-spoolman-spool.png)
 
 1. Hold a tag to the reader. On
    a printer with several slots or lanes, a prompt appears in Mainsail or
@@ -315,7 +305,7 @@ commands of its own, but valve-tag does not use them yet. Wiring, pins and
 flashing are in the bridge's README.
 
 **Status:** a PN532 on I2C through an ESP32-C3 bridge was found and read on
-an AD5X with Zmod, and on a PC this driver decoded an OpenSpool NTAG216
+a Qidi AD5X, and on a PC this driver decoded an OpenSpool NTAG216
 through it. The RC522 and PN5180 through the bridge have not been run on
 hardware yet.
 
@@ -365,8 +355,9 @@ python3 <clone>/tools/nfc_scan.py --raw
 ## Reporting a tag
 
 If a tag isn't recognized, scan it and run `NFC_DUMP RAW=1` (or
-`tools/nfc_scan.py --raw --json`). Then open an issue with the output and
-what the spool is. Remove anything private first.
+`tools/nfc_scan.py --raw --json`). Then open an issue on this fork's
+repository with the output and what the spool is. Remove anything private
+first.
 
 ## Development
 
