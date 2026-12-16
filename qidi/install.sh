@@ -1,7 +1,7 @@
 #!/bin/bash
 # valve-tag (valve-tag) installer for Qidi printers on
-# Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16 of the
-# QIDI Box, via the "qidi" platform. This is the only installer in the
+# Valve Oil (Max 3, Max 4, Plus4, ...): the external spool (slot 16), via
+# the "qidi" platform. This is the only installer in the
 # tree; see README.md.
 #
 #   git clone <your valve-tag checkout>
