@@ -107,7 +107,9 @@ spool, and updates lane_data for slicers and screens.
   matches, the scan warns and slot 16 keeps its filament. On Valve Oil
   26.12.14.1+ the shipped `qidi_user.cfg` points `filament_db` at VO's
   own filament library, so the resolver reads what the touchscreen
-  reads; manage non-stock materials on the Valve Oil Filaments page.
+  reads; manage non-stock materials on the Valve Oil Filaments page
+  (the resolver re-reads the library at the next Klipper restart, so a
+  material added mid-session is picked up then).
 * `NFC_CLEAR` de-registers the loaded spool: the slot binding and the
   active spool clear, the preset stays. Unloading alone does not
   de-register (the printer cannot see a QIDI unload), so run `NFC_CLEAR`
@@ -134,12 +136,17 @@ Moonraker. The update entry ships **disabled**: QIDI's Moonraker build
 strips the update API, so updates are a `git pull` in the clone plus a
 Klipper restart (see `qidi/update.sh` below). Everything the installer
 does is re-applied at boot by a systemd unit, so a QIDI firmware update
-that wipes `printer.cfg` self-heals before Klipper starts.
+that wipes `printer.cfg` self-heals before Klipper starts. A second
+pair of units watches Valve Oil's klipper tree: when VO's auto-update
+replaces the tree and wipes the module link, the reconcile re-runs
+seconds later, and a klippy the update halted over the missing link is
+restarted once Moonraker confirms no print is live.
 
 Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 
-`./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule
-and the update entry. The clone stays (your `qidi_user.cfg` with it).
+`./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule,
+the update entry and the tree-watch units. The clone stays (your
+`qidi_user.cfg` with it).
 
 ## The name
 

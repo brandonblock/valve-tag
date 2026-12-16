@@ -40,6 +40,15 @@ if [ -z "${VALVETAG_SANDBOX:-}" ] &&
     warn "If you use one of those, stop it: sudo systemctl disable --now pcscd.socket pcscd.service"
 fi
 
+# The shipped qidi_user.cfg aims filament_db at VO's filament library;
+# on older firmware it is not there and catalog lookups quietly degrade
+# to the qidi_filament_id extra alone.
+db="$(sed -n 's/^filament_db:[[:space:]]*//p' "${CONFIG_DIR}/qidi_user.cfg" 2> /dev/null | head -1)"
+if [ -n "$db" ] && [ ! -f "$db" ]; then
+    warn "filament_db points at ${db}, which this firmware does not have;"
+    warn "vendor and Generic catalog lookups stay off until it exists (VO 26.12.14.1+ ships it)"
+fi
+
 restart_services
 
 msg "Done. Plug in the reader on the front USB port and run NFC_STATUS in the console."
