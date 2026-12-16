@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -61,19 +62,27 @@ class QidiPlatform(KlipperPlatform):
         self.sensor_name = config.get("filament_sensor", "filament_switch_sensor")
         self.filament_db = config.get("filament_db", FILAMENT_DB)
         self._catalog = None
+        self._catalog_mtime = None
         self.filament_id = None  # last ID written to slot 16
         self._restore_probe = 0
         self._restore_spent = False
 
     def catalog(self):
-        """QIDI's filament catalog, {} when it cannot be read."""
-        if self._catalog is None:
+        """QIDI's filament catalog, {} when it cannot be read. Re-read
+        when the file changes, so a material added on VO's Filaments page
+        lands without a restart."""
+        try:
+            mtime = os.stat(self.filament_db).st_mtime_ns
+        except OSError:
+            mtime = None
+        if self._catalog is None or self._catalog_mtime != mtime:
             try:
                 with open(self.filament_db) as handle:
                     self._catalog = json.load(handle)
             except (OSError, ValueError) as exc:
                 LOGGER.warning("valvetag: filament catalog %s: %s", self.filament_db, exc)
                 self._catalog = {}
+            self._catalog_mtime = mtime
         return self._catalog
 
     def qidi_id(self, scan):
@@ -100,7 +109,7 @@ class QidiPlatform(KlipperPlatform):
             for entry in catalog.values():
                 if (
                     entry.get("type", "").upper() == candidate
-                    and entry.get("filament_vendor") == "Generic"
+                    and (entry.get("filament_vendor") or "").upper() == "GENERIC"
                 ):
                     return entry.get("filament_id")
         return None
