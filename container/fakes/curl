@@ -1,0 +1,16 @@
+#!/bin/bash
+# Fake curl for the container harness: serves canned Moonraker JSON from
+# /tmp/valvetag-fake-moonraker (print_stats.json, info.json). A missing
+# file emulates an unreachable Moonraker: empty output, exit 0.
+set -u
+url="${*: -1}"
+dir=/tmp/valvetag-fake-moonraker
+case "$url" in
+    *print_stats*) file="$dir/print_stats.json" ;;
+    *printer/info*) file="$dir/info.json" ;;
+    *) exit 0 ;;
+esac
+if [ -f "$file" ]; then
+    cat "$file"
+fi
+exit 0

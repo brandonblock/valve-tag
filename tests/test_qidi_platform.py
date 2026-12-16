@@ -181,6 +181,79 @@ class QidiPlatformTest(unittest.TestCase):
             "SAVE_VARIABLE VARIABLE=filament_slot16 VALUE='\"QFB91\"'", self.slot_id_script(gcode)
         )
 
+    def vo_library(self):
+        """A trim of the real VO filament library (26.12.14.1, Max 4):
+        an object keyed by display name, entries carrying type,
+        filament_id and filament_vendor."""
+        library = {
+            "QIDI PLA Basic": {
+                "type": "PLA",
+                "filament_id": "QFA00",
+                "filament_vendor": "QIDI",
+            },
+            "HATCHBOX PLA": {
+                "type": "PLA",
+                "filament_id": "QFH12",
+                "filament_vendor": "HATCHBOX",
+            },
+            "3D Fuel PCTG": {
+                "type": "PCTG",
+                "filament_id": "QFT02",
+                "filament_vendor": "3D Fuel",
+            },
+            "Generic PLA": {
+                "type": "PLA",
+                "filament_id": "QFA90",
+                "filament_vendor": "Generic",
+            },
+            "Generic PLA Silk": {
+                "type": "PLA",
+                "filament_id": "QFA92",
+                "filament_vendor": "Generic",
+            },
+        }
+        path = os.path.join(tempfile.mkdtemp(prefix="ff_nfc_vo_"), "qidi-filaments.json")
+        with open(path, "w") as handle:
+            json.dump(library, handle)
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        return path
+
+    def test_real_valve_oil_library_shape_resolves(self):
+        # Pin of VO 26.12.14.1's qidi-filaments.json (what the touchscreen
+        # reads): an object keyed by display name. Vendor matching is
+        # case-insensitive on both sides, unknown vendors land on the
+        # Generic template, and "PLA SILK" folds to the plain Generic PLA.
+        plugin, _, _ = self.make_plugin({"filament_db": self.vo_library()}, bind_card_uid=False)
+        platform = plugin.platform
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, vendor="QIDI")), "QFA00")
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, vendor="HATCHBOX")), "QFH12")
+        self.assertEqual(
+            platform.qidi_id(self.spool_scan(plugin, vendor="3D Fuel", material="PCTG")), "QFT02"
+        )
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, vendor="Overture")), "QFA90")
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, material="PLA SILK")), "QFA90")
+
+    def test_catalog_rereads_when_the_library_changes(self):
+        # A material added on VO's Filaments page rewrites the library
+        # file; the resolver picks it up without a klippy restart.
+        path = self.vo_library()
+        plugin, _, _ = self.make_plugin({"filament_db": path}, bind_card_uid=False)
+        platform = plugin.platform
+        # Before the addition: an unknown vendor lands on the Generic PLA
+        # template. After: the new vendor entry wins for "Prusa".
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, vendor="Prusa")), "QFA90")
+        with open(path) as handle:
+            library = json.load(handle)
+        library["Prusa PLA"] = {
+            "type": "PLA",
+            "filament_id": "QFR10",
+            "filament_vendor": "Prusa",
+        }
+        with open(path, "w") as handle:
+            json.dump(library, handle)
+        os.utime(path)
+        self.assertEqual(platform.qidi_id(self.spool_scan(plugin, vendor="Prusa")), "QFR10")
+
     def test_vo_spoolman_takes_the_binding(self):
         plugin, gcode, webhooks = self.make_plugin(vo=True, bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin)), "assigned")

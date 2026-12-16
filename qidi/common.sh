@@ -11,6 +11,8 @@ PRINTER_CFG="${CONFIG_DIR}/printer.cfg"
 MOONRAKER_CONF="${CONFIG_DIR}/moonraker.conf"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
 UNIT="valvetag-qidi-reconcile.service"
+WATCH_PATH="valvetag-vo-update-watch.path"
+WATCH_SERVICE="valvetag-vo-update-watch.service"
 UPDATE_CONF_NAME="valvetag.conf"
 LAUNCHER="${VO_LAUNCHER:-/usr/local/lib/vo_klipper_launch.py}"
 SAVE_MARK="#*# <---------------------- SAVE_CONFIG ---------------------->"
@@ -48,6 +50,36 @@ print(json.load(sys.stdin).get("would_run", ""))' 2> /dev/null) || choice=""
     printf '%s\n' "${HOME}/klipper"
 }
 
+print_state() {
+    # Moonraker's print_stats state, or "" when Moonraker cannot answer.
+    # The sandbox never leaves the machine: tests seed the answer with
+    # VALVETAG_FAKE_PRINT_STATE.
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
+        printf '%s\n' "${VALVETAG_FAKE_PRINT_STATE:-}"
+        return
+    fi
+    curl -s -m 5 "http://127.0.0.1:7125/printer/objects/query?print_stats=state" 2> /dev/null |
+        sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p'
+}
+
+klippy_halted() {
+    # True when klippy is down in a way a restart fixes: the unit exited
+    # over the missing section (systemd failed), or klippy is held in its
+    # own error/shutdown state (Moonraker reports it, unit still active).
+    # The sandbox never queries the host's systemd; tests seed the verdict
+    # with VALVETAG_FAKE_KLIPPY_HALTED.
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
+        [ -n "${VALVETAG_FAKE_KLIPPY_HALTED:-}" ]
+        return
+    fi
+    if systemctl is-failed --quiet klipper.service; then
+        return 0
+    fi
+    state=$(curl -s -m 5 "http://127.0.0.1:7125/printer/info" 2> /dev/null |
+        sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
+    [ "$state" = "shutdown" ] || [ "$state" = "error" ]
+}
+
 add_includes() {
     # An older install's [include ff_nfc.cfg] or [include
     # lanetag_klipper.cfg] line becomes [include valvetag.cfg]; missing
@@ -58,7 +90,8 @@ add_includes() {
         if grep -qxF "[include $old_include]" "$PRINTER_CFG"; then
             cp "$PRINTER_CFG" "${PRINTER_CFG}.valvetag.bak"
             sed "s#^\[include ${old_include//./\\.}\]#[include valvetag.cfg]#" \
-                "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
+                "${PRINTER_CFG}.valvetag.bak" > "${PRINTER_CFG}.valvetag.new"
+            mv "${PRINTER_CFG}.valvetag.new" "$PRINTER_CFG"
         fi
     done
     local include
@@ -68,7 +101,11 @@ add_includes() {
         awk -v inc="$include" -v mark="$SAVE_MARK" '
             !done && index($0, mark) == 1 { print inc; print ""; done = 1 }
             { print }
-            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
+            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.valvetag.bak" \
+            > "${PRINTER_CFG}.valvetag.new"
+        # Same-filesystem rename: a killed run cannot leave printer.cfg
+        # truncated.
+        mv "${PRINTER_CFG}.valvetag.new" "$PRINTER_CFG"
     done
 }
 
@@ -113,20 +150,21 @@ remove_moonraker_include() {
 }
 
 render_unit() {
-    # The boot-time reconcile unit with the paths baked in. UNIT_DIR is
+    # Render one unit (its name as $1) with the paths baked in. UNIT_DIR is
     # root-owned on the printer: render beside the clone (writable), then
     # mv into place over sudo. The sandbox's UNIT_DIR is qidi-owned, so
     # the mv is plain there.
-    tmp="${REPO_DIR}/qidi/.${UNIT}.new"
+    local unit="$1"
+    local tmp="${REPO_DIR}/qidi/.${unit}.new"
     sed -e "s#@REPO_DIR@#${REPO_DIR}#g" -e "s#@PRINTER_DATA@#${PRINTER_DATA}#g" \
         -e "s#@KLIPPER_DIR@#${KLIPPER_DIR:-}#g" \
-        "${REPO_DIR}/qidi/${UNIT}" > "$tmp"
+        "${REPO_DIR}/qidi/${unit}" > "$tmp"
     if [ -n "${VALVETAG_SANDBOX:-}" ]; then
-        mv "$tmp" "${UNIT_DIR}/${UNIT}"
+        mv "$tmp" "${UNIT_DIR}/${unit}"
     else
-        run_root mv "$tmp" "${UNIT_DIR}/${UNIT}"
-        run_root chown root:root "${UNIT_DIR}/${UNIT}"
-        run_root chmod 644 "${UNIT_DIR}/${UNIT}"
+        run_root mv "$tmp" "${UNIT_DIR}/${unit}"
+        run_root chown root:root "${UNIT_DIR}/${unit}"
+        run_root chmod 644 "${UNIT_DIR}/${unit}"
     fi
 }
 
@@ -138,8 +176,7 @@ restart_services() {
         return
     fi
     sudo systemctl restart moonraker
-    state=$(curl -s -m 5 "http://127.0.0.1:7125/printer/objects/query?print_stats=state" 2> /dev/null \
-        | sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
+    state=$(print_state)
     case "$state" in
         printing|paused) echo "A print is $state; valve-tag starts at Klipper's next restart." ;;
         *) sudo systemctl restart klipper ;;

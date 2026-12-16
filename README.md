@@ -14,8 +14,8 @@ and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
 commands are unchanged.
 
 NFC/RFID filament tags for Qidi printers
-running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16
-of the QIDI Box model, via the `qidi` platform. This fork is built and
+running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool
+(slot 16), via the `qidi` platform. This fork is built and
 tested for the Max 4.
 
 Tell the printer which spool you are loading by holding a tagged spool to
@@ -94,17 +94,22 @@ valve-tag installs on Qidi printers running Valve Oil:
 
 On a Qidi printer running [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil)
 (Max 3, Max 4, Plus 4, ...), valve-tag drives the printer's external
-spool: a scan of a tagged spool writes slot 16 of the QIDI Box - the filament
+spool: a scan of a tagged spool writes the external spool slot - the filament
 ID and color the stock touchscreen's Load flow uses - binds the Spoolman
 spool, and updates lane_data for slicers and screens.
 
 * Works with an ACS ACR1552U USB reader on the printer's USB port (no
   pcscd needed; the reader is driven over usbfs, see [Readers](#readers)).
 * The QIDI filament ID comes from the spool's `qidi_filament_id` extra
-  field in Spoolman, else from QIDI's own filament catalog: the entry for
-  the spool's vendor and material, else the catalog's Generic entry for the
-  material (decorations like "PLA SILK" fold to their base). When nothing
-  matches, the scan warns and slot 16 keeps its filament.
+  field in Spoolman, else from the `filament_db` catalog: the entry for
+  the spool's vendor and material, else the catalog's Generic entry for
+  the material (decorations like "PLA SILK" fold to their base). When nothing
+  matches, the scan warns and slot 16 keeps its filament. On Valve Oil
+  26.12.14.1+ the shipped `qidi_user.cfg` points `filament_db` at VO's
+  own filament library, so the resolver reads what the touchscreen
+  reads; manage non-stock materials on the Valve Oil Filaments page
+  (the resolver re-reads the library at the next Klipper restart, so a
+  material added mid-session is picked up then).
 * `NFC_CLEAR` de-registers the loaded spool: the slot binding and the
   active spool clear, the preset stays. Unloading alone does not
   de-register (the printer cannot see a QIDI unload), so run `NFC_CLEAR`
@@ -119,8 +124,10 @@ publicly at the fork's first release) and run the installer from it:
 
 ```sh
 cd ~ && git clone <repository URL> valve-tag
-bash ~/valve-tag/qidi/install.sh
+cd valve-tag && ./install.sh
 ```
+
+Uninstall is the same shape: `cd ~/valve-tag && ./uninstall.sh`.
 
 It links the Klipper module, includes `valvetag.cfg` and your
 settings from `qidi/qidi_user.cfg`, adds the udev rule and the plugdev
@@ -129,12 +136,17 @@ Moonraker. The update entry ships **disabled**: QIDI's Moonraker build
 strips the update API, so updates are a `git pull` in the clone plus a
 Klipper restart (see `qidi/update.sh` below). Everything the installer
 does is re-applied at boot by a systemd unit, so a QIDI firmware update
-that wipes `printer.cfg` self-heals before Klipper starts.
+that wipes `printer.cfg` self-heals before Klipper starts. A second
+pair of units watches Valve Oil's klipper tree: when VO's auto-update
+replaces the tree and wipes the module link, the reconcile re-runs
+seconds later, and a klippy the update halted over the missing link is
+restarted once Moonraker confirms no print is live.
 
 Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 
-`qidi/uninstall.sh` removes the module, the config entries, the udev rule
-and the update entry. The clone stays (your `qidi_user.cfg` with it).
+`./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule,
+the update entry and the tree-watch units. The clone stays (your
+`qidi_user.cfg` with it).
 
 ## The name
 
@@ -382,10 +394,12 @@ the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
 files stay byte-identical to upstream for cherry-picks — `tools/upstream_pick.py`
 applies an upstream commit through that rewrite map.
 
-Two operator tools live in `tools/` as well: `nfc_scan.py` benches a
-reader without Klipper, and `patch_catalog_from_spoolman.py` derives
-additive QIDI filament-catalog entries from Spoolman's fleet (run it
-with `--catalog` to rehearse on local files before touching a printer).
+One operator tool lives in `tools/` as well: `nfc_scan.py` benches a
+reader without Klipper. (A former companion, the Spoolman-to-QIDI
+catalog patcher, is gone: Valve Oil 26.12.14.1's filament library
+replaced QIDI's catalog files as the source the touchscreen reads, so
+manage non-stock materials on the Valve Oil Filaments page and point
+`filament_db` at the library file instead.)
 
 ## Credits
 

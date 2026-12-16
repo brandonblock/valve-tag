@@ -1,0 +1,41 @@
+#!/bin/bash
+# Fake systemctl for the container harness: just enough of the real CLI for
+# valve-tag's scripts, backed by marker files under /tmp/valvetag-fake-systemd.
+# is-failed/is-active read the markers; enable/disable maintain
+# multi-user.target.wants; restart records to restarts.log. Everything is
+# appended to calls.log so the scenario can assert on what ran.
+set -u
+STATE_DIR=/tmp/valvetag-fake-systemd
+mkdir -p "$STATE_DIR"
+printf '%s\n' "$*" 2> /dev/null >> "$STATE_DIR/calls.log" || true
+
+action="${1:-}"; shift || true
+units=()
+for arg in "$@"; do
+    case "$arg" in --quiet|--now) ;; *) units+=("$arg") ;; esac
+done
+unit="${units[0]:-}"
+
+case "$action" in
+    is-failed)
+        [ -n "$unit" ] && [ -f "$STATE_DIR/$unit.failed" ] && exit 0
+        exit 1 ;;
+    is-active)
+        [ -n "$unit" ] && [ -f "$STATE_DIR/$unit.active" ] && exit 0
+        exit 1 ;;
+    enable)
+        mkdir -p /etc/systemd/system/multi-user.target.wants
+        if [ -n "$unit" ]; then
+            ln -sfn "/etc/systemd/system/$unit" "/etc/systemd/system/multi-user.target.wants/$unit"
+        fi
+        exit 0 ;;
+    disable)
+        rm -f "/etc/systemd/system/multi-user.target.wants/$unit"
+        exit 0 ;;
+    restart)
+        touch "$STATE_DIR/$unit.active"
+        printf 'restart %s\n' "$unit" >> "$STATE_DIR/restarts.log"
+        exit 0 ;;
+    *)
+        exit 0 ;;
+esac
