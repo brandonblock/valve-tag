@@ -379,7 +379,13 @@ the running Klipper's extras by `qidi/reconcile.sh`), which also carries
 the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
 `uninstall.sh`).
 `python/valvetag/names.py` has the names, and `UPSTREAM.md` documents which
-files stay byte-identical to upstream for cherry-picks.
+files stay byte-identical to upstream for cherry-picks — `tools/upstream_pick.py`
+applies an upstream commit through that rewrite map.
+
+Two operator tools live in `tools/` as well: `nfc_scan.py` benches a
+reader without Klipper, and `patch_catalog_from_spoolman.py` derives
+additive QIDI filament-catalog entries from Spoolman's fleet (run it
+with `--catalog` to rehearse on local files before touching a printer).
 
 ## Credits
 
