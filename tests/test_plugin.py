@@ -1,9 +1,12 @@
 """The Klipper module against a minimal fake Klipper (generic platform)."""
 
+# The fake Klipper runs on duck-typed doubles and config maps.
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportOptionalSubscript=false, reportOptionalMemberAccess=false
+
 import unittest
 
 from helpers import text_record, type2_tag
-from lanetag import klipper_plugin
+from valvetag import klipper_plugin
 
 
 class CommandError(Exception):
@@ -252,7 +255,7 @@ class PluginTest(unittest.TestCase):
                 return spools
 
         fake = FakeSpoolman()
-        from lanetag.spoolman import Spoolman
+        from valvetag.spoolman import Spoolman
 
         fake.find_spools_by_filament = lambda f: Spoolman.find_spools_by_filament(fake, f)
         plugin.spoolman = fake
@@ -292,7 +295,7 @@ class PluginTest(unittest.TestCase):
         self.assertIn("2 spools match", scan.spoolman_note)
 
     def test_native_spoolman_tag_matches(self):
-        from lanetag.spoolman import spool_uids
+        from valvetag.spoolman import spool_uids
 
         spool = {
             "id": 76,
@@ -302,7 +305,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(spool_uids(spool), ["531C89BC520001"])
 
     def test_bind_links_native_tag_and_card_uids(self):
-        from lanetag.spoolman import Spoolman, SpoolmanError
+        from valvetag.spoolman import Spoolman, SpoolmanError
 
         calls = []
 
@@ -347,7 +350,7 @@ class PluginTest(unittest.TestCase):
         # reads card_uids, so it is still written there.
         del calls[:]
         spool = {"id": 110, "extra": {"card_uids": '""'}, "tags": [{"uid": "04a32658d82a81"}]}
-        from lanetag.spoolman import is_bound
+        from valvetag.spoolman import is_bound
 
         self.assertFalse(is_bound(spool, "04A32658D82A81"))
         Fake().bind_uid(spool, "04A32658D82A81")
@@ -356,8 +359,8 @@ class PluginTest(unittest.TestCase):
         )
 
     def test_created_spool_links_native_tag(self):
-        from lanetag.spoolman import Spoolman
-        from lanetag.tag import Filament
+        from valvetag.spoolman import Spoolman
+        from valvetag.tag import Filament
 
         calls = []
 
@@ -383,8 +386,8 @@ class PluginTest(unittest.TestCase):
         )
 
     def test_tag_format_matches_lanetag(self):
-        from lanetag.spoolman import tag_format
-        from lanetag.tag import Filament
+        from valvetag.spoolman import tag_format
+        from valvetag.tag import Filament
 
         self.assertEqual(
             tag_format("mifare_classic", Filament("TigerTag", material="PLA")), "tigertag"
@@ -394,7 +397,7 @@ class PluginTest(unittest.TestCase):
         self.assertIsNone(tag_format("unknown", None))
 
     def test_spool_title_drops_repeated_words(self):
-        from lanetag.spoolman import spool_title
+        from valvetag.spoolman import spool_title
 
         spool = {
             "id": 15,
@@ -477,9 +480,9 @@ class LaneDataProducerTest(unittest.TestCase):
         ):
             options = {} if value is None else {"lane_data": value}
             config = FakeConfig(None, options)
-            self.assertEqual(klipper_plugin.LaneTagKlipper._lane_data_mode(config), mode)
+            self.assertEqual(klipper_plugin.ValvetagKlipper._lane_data_mode(config), mode)
         with self.assertRaises(ConfigError):
-            klipper_plugin.LaneTagKlipper._lane_data_mode(
+            klipper_plugin.ValvetagKlipper._lane_data_mode(
                 FakeConfig(None, {"lane_data": "sometimes"})
             )
 

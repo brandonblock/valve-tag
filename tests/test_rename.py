@@ -1,5 +1,8 @@
-"""The move from the old name (ff_nfc) to lanetag_klipper:
+"""The move from the old name (ff_nfc) to valvetag:
 the file helpers and each platform's migration, on a fake printer tree."""
+
+# The fake printer tree runs on permissive Stub doubles.
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportOptionalSubscript=false
 
 import configparser
 import os
@@ -7,9 +10,9 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
-from lanetag import rename  # noqa: E402
-from lanetag.klipper_plugin import merge_legacy_sections  # noqa: E402
-from lanetag.platforms.klipper import migrate_files  # noqa: E402
+from valvetag import rename  # noqa: E402
+from valvetag.klipper_plugin import merge_legacy_sections  # noqa: E402
+from valvetag.platforms.klipper import migrate_files  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,7 +39,7 @@ def test_rename_sections():
     new, count = rename.rename_sections(text, "ff_nfc")
     assert count == 2
     assert new == (
-        "[lanetag_klipper]\nreader: pn532\n[lanetag_klipper]  # mine\n#[ff_nfc]\n"
+        "[valvetag]\nreader: pn532\n[valvetag]  # mine\n#[ff_nfc]\n"
         "[ff_nfc_x]\n[gcode_macro ff_nfc]\n"
     )
     assert rename.rename_sections(new, "ff_nfc") == (new, 0)
@@ -44,16 +47,16 @@ def test_rename_sections():
 
 def test_replace_include():
     text = "[include ff_nfc.cfg]\n#[include ff_nfc.cfg]\n[include other/ff_nfc.cfg]\n"
-    new, count = rename.replace_include(text, "ff_nfc.cfg", "lanetag_klipper.cfg")
+    new, count = rename.replace_include(text, "ff_nfc.cfg", "valvetag.cfg")
     assert count == 1
-    assert new.splitlines()[0] == "[include lanetag_klipper.cfg]"
+    assert new.splitlines()[0] == "[include valvetag.cfg]"
     assert new.splitlines()[1:] == text.splitlines()[1:]
 
 
 def test_rewrite_file_backup(tmp_path):
     path = write(tmp_path / "user.cfg", "[ff_nfc]\nbeep: False\n")
     assert rename.rewrite_file(path, lambda t: rename.rename_sections(t, "ff_nfc"))
-    assert read(path) == "[lanetag_klipper]\nbeep: False\n"
+    assert read(path) == "[valvetag]\nbeep: False\n"
     assert read(path + rename.BACKUP_SUFFIX) == "[ff_nfc]\nbeep: False\n"
     assert not rename.rewrite_file(path, lambda t: rename.rename_sections(t, "ff_nfc"))
     assert not rename.rewrite_file(
@@ -63,8 +66,8 @@ def test_rewrite_file_backup(tmp_path):
 
 def test_link_refuses_foreign(tmp_path):
     other = write(tmp_path / "other" / "x.py")
-    mine = write(tmp_path / "clone" / "lanetag_klipper.py")
-    path = str(tmp_path / "extras" / "lanetag_klipper.py")
+    mine = write(tmp_path / "clone" / "valvetag.py")
+    path = str(tmp_path / "extras" / "valvetag.py")
     os.makedirs(os.path.dirname(path))
     os.symlink(other, path)
     try:
@@ -82,7 +85,7 @@ def test_link_skips_a_missing_target(tmp_path):
     # A file the tree no longer ships must not become a dangling symlink.
     extras = tmp_path / "extras"
     os.makedirs(str(extras))
-    path = str(extras / "lanetag_klipper.py")
+    path = str(extras / "valvetag.py")
     assert not rename.link(str(tmp_path / "clone" / "missing.py"), path)
     assert not os.path.lexists(path)
 
@@ -93,12 +96,12 @@ def test_link_skips_a_missing_target(tmp_path):
 def klipper_tree(
     tmp_path, entry="klipper", old="ff_nfc", cfg_old="ff_nfc.cfg", cfg_source="ff_nfc.cfg"
 ):
-    clone = tmp_path / "lanetag-klipper"
-    write(clone / "python" / "lanetag" / "__init__.py")
-    write(clone / entry / "lanetag_klipper.py")
+    clone = tmp_path / "valve-tag"
+    write(clone / "python" / "valvetag" / "__init__.py")
+    write(clone / entry / "valvetag.py")
     write(clone / entry / (old + ".py"))
     write(clone / cfg_source)
-    write(clone / (os.path.dirname(cfg_source) or ".") / "lanetag_klipper.cfg")
+    write(clone / (os.path.dirname(cfg_source) or ".") / "valvetag.cfg")
     klipper = tmp_path / "klipper"
     extras = klipper / "klippy" / "extras"
     os.makedirs(str(extras))
@@ -123,20 +126,18 @@ def test_migrate_files_klipper(tmp_path):
         str(config),
         "ff_nfc",
         "ff_nfc.cfg",
-        "lanetag_klipper.cfg",
-        "lanetag_klipper.cfg",
+        "valvetag.cfg",
+        "valvetag.cfg",
     )
     assert result["restart"]
     printer = read(config / "printer.cfg")
-    assert "[include lanetag_klipper.cfg]\n\n[lanetag_klipper]\nreader: pn532\n" in printer
-    assert os.readlink(str(config / "lanetag_klipper.cfg")) == str(clone / "lanetag_klipper.cfg")
+    assert "[include valvetag.cfg]\n\n[valvetag]\nreader: pn532\n" in printer
+    assert os.readlink(str(config / "valvetag.cfg")) == str(clone / "valvetag.cfg")
     assert not os.path.lexists(str(config / "ff_nfc.cfg"))
-    assert os.readlink(str(extras / "lanetag_klipper.py")) == str(
-        clone / "klipper" / "lanetag_klipper.py"
-    )
+    assert os.readlink(str(extras / "valvetag.py")) == str(clone / "klipper" / "valvetag.py")
     assert not os.path.lexists(str(extras / "ff_nfc.py"))
     exclude = read(tmp_path / "klipper" / ".git" / "info" / "exclude")
-    assert "klippy/extras/lanetag_klipper.py\n" in exclude
+    assert "klippy/extras/valvetag.py\n" in exclude
     assert (
         migrate_files(
             str(clone),
@@ -145,8 +146,8 @@ def test_migrate_files_klipper(tmp_path):
             str(config),
             "ff_nfc",
             "ff_nfc.cfg",
-            "lanetag_klipper.cfg",
-            "lanetag_klipper.cfg",
+            "valvetag.cfg",
+            "valvetag.cfg",
         )
         is None
     )
@@ -182,23 +183,34 @@ class WrapperConfig:
 
 def test_merge_legacy_sections():
     fileconfig = configparser.RawConfigParser()
-    fileconfig.read_string("[lanetag_klipper]\nbeep: True\n[ff_nfc]\nbeep: False\nreader: pn532\n")
+    fileconfig.read_string("[valvetag]\nbeep: True\n[ff_nfc]\nbeep: False\nreader: pn532\n")
     accessed = set()
-    config = WrapperConfig(fileconfig, "lanetag_klipper", accessed)
+    config = WrapperConfig(fileconfig, "valvetag", accessed)
     assert merge_legacy_sections(config) == ["reader"]
     assert config.get("reader") == "pn532" and config.get("beep") == "True"
     assert ("ff_nfc", "beep") in accessed and ("ff_nfc", "reader") in accessed
 
 
+def test_merge_legacy_sections_from_lanetag_era():
+    # An install that had already moved to upstream's lanetag_klipper name.
+    fileconfig = configparser.RawConfigParser()
+    fileconfig.read_string("[valvetag]\n[lanetag_klipper]\nreader: ccid\n")
+    accessed = set()
+    config = WrapperConfig(fileconfig, "valvetag", accessed)
+    assert merge_legacy_sections(config) == ["reader"]
+    assert config.get("reader") == "ccid"
+    assert ("lanetag_klipper", "reader") in accessed
+
+
 def test_every_entry_has_its_platform():
-    for path, platform in (("qidi/lanetag_klipper.py", "qidi"),):
+    for path, platform in (("qidi/valvetag.py", "qidi"),):
         assert f'load_config(config, "{platform}")' in read(os.path.join(REPO, path)), path
 
 
 def test_legacy_cfgs_keep_old_sections():
     # Old includes load these until the plugin moves the install.
-    for path in ("lanetag_klipper.cfg", "qidi/qidi_user.cfg"):
-        assert "\n[lanetag_klipper]\n" in read(os.path.join(REPO, path)), path
+    for path in ("valvetag.cfg", "qidi/qidi_user.cfg"):
+        assert "\n[valvetag]\n" in read(os.path.join(REPO, path)), path
 
 
 # --- the plugin's migration step -------------------------------------------------
@@ -209,7 +221,7 @@ class Stub:
 
 
 def migrate_core(result=None, printing=False, error=None):
-    from lanetag.klipper_plugin import LaneTagKlipper
+    from valvetag.klipper_plugin import ValvetagKlipper
 
     core = Stub()
     core.calls = []
@@ -231,7 +243,7 @@ def migrate_core(result=None, printing=False, error=None):
     core.reactor.monotonic = lambda: 0.0
     core.reactor.register_callback = lambda cb, waketime=0.0: core.calls.append("restart")
     core._restart_moonraker = lambda: core.calls.append("moonraker")
-    return core, lambda t=100.0: LaneTagKlipper._migrate_name(core, t)
+    return core, lambda t=100.0: ValvetagKlipper._migrate_name(core, t)
 
 
 def test_migrate_restarts_once():
@@ -259,8 +271,8 @@ def test_migrate_nothing_to_do_or_failed():
 # --- the object's old name -------------------------------------------------------
 
 
-def alias_core(name="lanetag_klipper", taken=None):
-    from lanetag.klipper_plugin import LaneTagKlipper
+def alias_core(name="valvetag", taken=None):
+    from valvetag.klipper_plugin import ValvetagKlipper
 
     core = Stub()
     core.name = name
@@ -273,7 +285,7 @@ def alias_core(name="lanetag_klipper", taken=None):
         core.objects[n] = obj
 
     core.printer.add_object = add_object
-    return core, lambda: LaneTagKlipper._add_old_object_name(core)
+    return core, lambda: ValvetagKlipper._add_old_object_name(core)
 
 
 def test_object_also_answers_as_ff_nfc():

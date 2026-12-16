@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 import test_klipper_platform as base
-from lanetag import klipper_plugin
+from valvetag import klipper_plugin
 
 
 class FakeSaveVariables:
@@ -102,7 +102,7 @@ class QidiPlatformTest(unittest.TestCase):
     def test_migrate_relinks_the_qidi_entry_not_the_generic_one(self):
         # An ff_nfc-era qidi install must relink to the qidi entry file, not
         # the generic stub (defect A from the remnant audit).
-        from lanetag.platforms.qidi import QidiPlatform
+        from valvetag.platforms.qidi import QidiPlatform
 
         self.assertEqual(QidiPlatform.migrate_entry, "qidi")
 
@@ -231,7 +231,7 @@ class QidiPlatformTest(unittest.TestCase):
         plugin._handle_scan(self.spool_scan(plugin))
         self.assertIsNone(plugin.platform.state_event(True))
         variables = plugin.printer.objects["save_variables"].allVariables
-        variables["filament_slot16"] = "'QFG91'"  # edited outside LaneTag
+        variables["filament_slot16"] = "'QFG91'"  # edited outside valve-tag
         self.assertEqual(plugin.platform.state_event(True), "edited")
         self.assertIsNone(plugin.platform.state_event(False))  # unassigned: silent
 
@@ -248,8 +248,8 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertFalse(plugin.assigned)
 
     def test_no_id_scan_does_not_flag_a_saved_preset(self):
-        # The scan wrote no slot 16 ID, so a stale saved ID is not LaneTag's
-        # preset to judge.
+        # The scan wrote no slot 16 ID, so a stale saved ID is not the
+        # plugin's preset to judge.
         plugin, _, _ = self.make_plugin(vo=True, save_values={"filament_slot16": "'QFA90'"})
         plugin.bind_card_uid = False
         self.assertEqual(

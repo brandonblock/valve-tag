@@ -2,8 +2,8 @@ import unittest
 
 from helpers import text_record, type2_tag
 
-from lanetag import decoders, tag_writer
-from lanetag.tag import Tag
+from valvetag import decoders, tag_writer
+from valvetag.tag import Tag
 
 from test_plugin import FakeGcmd, make_plugin
 

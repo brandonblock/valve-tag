@@ -1,5 +1,8 @@
 """User-space USB serial (usb_serial.py) against fake usbfs devices."""
 
+# The fake endpoints' descriptors are Optional until each test binds them.
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false
+
 import os
 import shutil
 import struct
@@ -7,9 +10,9 @@ import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-from lanetag.readers import detect
-from lanetag.transport import usb_serial, usbfs
-from lanetag.transport.serial_port import SerialError
+from valvetag.readers import detect
+from valvetag.transport import usb_serial, usbfs
+from valvetag.transport.serial_port import SerialError
 
 
 def iface(number, cls, eps=(0x82, 0x02), max_packet=64):

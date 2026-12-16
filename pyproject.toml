@@ -29,15 +29,15 @@ target-version = "py38"
 extend-exclude = [
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
-    "python/lanetag/lane_tags.py",
-    "python/lanetag/tag.py",
-    "python/lanetag/tag_writer.py",
-    "python/lanetag/decoders/__init__.py",
-    "python/lanetag/decoders/cbor.py",
-    "python/lanetag/decoders/materials.py",
-    "python/lanetag/decoders/ndef.py",
-    "python/lanetag/decoders/vendors.py",
-    "python/lanetag/readers",
+    "python/valvetag/lane_tags.py",
+    "python/valvetag/tag.py",
+    "python/valvetag/tag_writer.py",
+    "python/valvetag/decoders/__init__.py",
+    "python/valvetag/decoders/cbor.py",
+    "python/valvetag/decoders/materials.py",
+    "python/valvetag/decoders/ndef.py",
+    "python/valvetag/decoders/vendors.py",
+    "python/valvetag/readers",
     "tests/helpers.py",
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",
@@ -50,27 +50,22 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
 [tool.basedpyright]
 typeCheckingMode = "basic"
+# The remaining duck-typed classes are suppressed per file, with reasons at
+# the suppression site: test doubles (tests/*), the usbfs control-transfer
+# idiom (transport/*), and one excluded-module attribute (klipper_plugin).
 executionEnvironments = [{ root = ".", extraPaths = ["python", "tests"] }]
-# TRANSITION (strip PR): the newly unfrozen files carry ~186 basic-mode
-# diagnostics from upstream's dynamic idioms (Optional fields in usbfs
-# control transfers, test doubles assigning attributes). Tighten these four
-# back in the valvetag rename PR after the drops settle.
-reportAttributeAccessIssue = "none"
-reportOptionalMemberAccess = "none"
-reportOptionalSubscript = "none"
-reportArgumentType = "none"
 exclude = [
     "docs/logo/make_logo.py",
     "tools/nfc_scan.py",
-    "python/lanetag/lane_tags.py",
-    "python/lanetag/tag.py",
-    "python/lanetag/tag_writer.py",
-    "python/lanetag/decoders/__init__.py",
-    "python/lanetag/decoders/cbor.py",
-    "python/lanetag/decoders/materials.py",
-    "python/lanetag/decoders/ndef.py",
-    "python/lanetag/decoders/vendors.py",
-    "python/lanetag/readers",
+    "python/valvetag/lane_tags.py",
+    "python/valvetag/tag.py",
+    "python/valvetag/tag_writer.py",
+    "python/valvetag/decoders/__init__.py",
+    "python/valvetag/decoders/cbor.py",
+    "python/valvetag/decoders/materials.py",
+    "python/valvetag/decoders/ndef.py",
+    "python/valvetag/decoders/vendors.py",
+    "python/valvetag/readers",
     "tests/helpers.py",
     "tests/test_decoders.py",
     "tests/test_lane_tags.py",

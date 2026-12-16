@@ -1,4 +1,4 @@
-"""The `lane_tags lanetag_klipper` object (lane-status-spec section 2.4)."""
+"""The `lane_tags valvetag` object (lane-status-spec section 2.4)."""
 
 import unittest
 
@@ -6,17 +6,17 @@ from helpers import text_record, type2_tag
 
 import test_plugin as plugin_tests
 from test_plugin import afc_lanes
-from lanetag import __version__, lane_tags
-from lanetag.readers.base import Reader
-from lanetag.readers.ccid import CcidReader
-from lanetag.readers.pn532 import Pn532Reader
-from lanetag.readers.rc522 import Rc522Reader
+from valvetag import __version__, lane_tags
+from valvetag.readers.base import Reader
+from valvetag.readers.ccid import CcidReader
+from valvetag.readers.pn532 import Pn532Reader
+from valvetag.readers.rc522 import Rc522Reader
 
 KEYS = {"spec_version", "version", "tags", "assign", "cancel"}
 
 
 def status(plugin):
-    return plugin.printer.lookup_object("lane_tags lanetag_klipper").get_status(0.)
+    return plugin.printer.lookup_object("lane_tags valvetag").get_status(0.)
 
 
 class LaneTagsTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class LaneTagsTest(unittest.TestCase):
         self.assertEqual(st["version"], __version__)
         self.assertEqual((st["assign"], st["cancel"]), ("NFC_ASSIGN", "NFC_CANCEL"))
         self.assertEqual(st["tags"], {
-            "readers": {"lanetag_klipper": {"type": None, "alive": False, "lanes": [], "port": None}},
+            "readers": {"valvetag": {"type": None, "alive": False, "lanes": [], "port": None}},
             "lanes": {}, "pending": None})
 
     def test_reader_connected_and_lost(self):
@@ -36,11 +36,11 @@ class LaneTagsTest(unittest.TestCase):
         reader = Pn532Reader("/dev/ttyUSB0")
         plugin._reader_changed("connected", "PN532 on /dev/ttyUSB0", "",
                                lane_tags.reader_details(reader))
-        self.assertEqual(status(plugin)["tags"]["readers"]["lanetag_klipper"],
+        self.assertEqual(status(plugin)["tags"]["readers"]["valvetag"],
                          {"type": "pn532", "alive": True, "lanes": [], "port": "/dev/ttyUSB0"})
         plugin._reader_changed("searching", "", "gone")
         # Still the same reader, just not answering.
-        self.assertEqual(status(plugin)["tags"]["readers"]["lanetag_klipper"],
+        self.assertEqual(status(plugin)["tags"]["readers"]["valvetag"],
                          {"type": "pn532", "alive": False, "lanes": [], "port": "/dev/ttyUSB0"})
 
     def test_new_dicts_each_status(self):

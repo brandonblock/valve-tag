@@ -7,9 +7,9 @@ import unittest
 from helpers import (long_mime_record, mime_record, text_record, tlv, type2_tag,
                      uri_record)
 
-from lanetag import decoders
-from lanetag.decoders import cbor, ndef
-from lanetag.tag import Tag
+from valvetag import decoders
+from valvetag.decoders import cbor, ndef
+from valvetag.tag import Tag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

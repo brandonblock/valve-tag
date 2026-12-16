@@ -1,7 +1,7 @@
 # Shared plumbing for the qidi install scripts: environment defaults,
 # messaging, root actions and the printer.cfg includes. Root actions run
 # through sudo as the Klipper user, directly as root (the reconcile unit),
-# or land in $LANETAG_ACTION_LOG when LANETAG_SANDBOX is set, which is how
+# or land in $VALVETAG_ACTION_LOG when VALVETAG_SANDBOX is set, which is how
 # tests/test_qidi_install.py exercises these scripts.
 
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -10,8 +10,8 @@ CONFIG_DIR="${PRINTER_DATA}/config"
 PRINTER_CFG="${CONFIG_DIR}/printer.cfg"
 MOONRAKER_CONF="${CONFIG_DIR}/moonraker.conf"
 UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
-UNIT="lanetag-qidi-reconcile.service"
-UPDATE_CONF_NAME="lanetag-klipper.conf"
+UNIT="valvetag-qidi-reconcile.service"
+UPDATE_CONF_NAME="valvetag.conf"
 LAUNCHER="${VO_LAUNCHER:-/usr/local/lib/vo_klipper_launch.py}"
 SAVE_MARK="#*# <---------------------- SAVE_CONFIG ---------------------->"
 
@@ -20,8 +20,8 @@ warn() { printf '\033[1;33mNOTE:\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 run_root() {
-    if [ -n "${LANETAG_SANDBOX:-}" ]; then
-        printf '%s\n' "$*" >> "${LANETAG_ACTION_LOG:?set LANETAG_ACTION_LOG with LANETAG_SANDBOX}"
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
+        printf '%s\n' "$*" >> "${VALVETAG_ACTION_LOG:?set VALVETAG_ACTION_LOG with VALVETAG_SANDBOX}"
     elif [ "$(id -u)" -eq 0 ]; then
         "$@"
     else
@@ -49,50 +49,67 @@ print(json.load(sys.stdin).get("would_run", ""))' 2> /dev/null) || choice=""
 }
 
 add_includes() {
-    # A pre-v0.12 install's [include ff_nfc.cfg] line becomes the renamed
-    # include; missing [include] lines are appended above SAVE_CONFIG's
-    # block, which must stay last.
-    if grep -qxF "[include ff_nfc.cfg]" "$PRINTER_CFG"; then
-        cp "$PRINTER_CFG" "${PRINTER_CFG}.lanetag_klipper.bak"
-        sed "s#^\[include ff_nfc\.cfg\]#[include lanetag_klipper.cfg]#" \
-            "${PRINTER_CFG}.lanetag_klipper.bak" > "$PRINTER_CFG"
-    fi
+    # An older install's [include ff_nfc.cfg] or [include
+    # lanetag_klipper.cfg] line becomes [include valvetag.cfg]; missing
+    # [include] lines are appended above SAVE_CONFIG's block, which must
+    # stay last.
+    local old_include
+    for old_include in "ff_nfc.cfg" "lanetag_klipper.cfg"; do
+        if grep -qxF "[include $old_include]" "$PRINTER_CFG"; then
+            cp "$PRINTER_CFG" "${PRINTER_CFG}.valvetag.bak"
+            sed "s#^\[include ${old_include//./\\.}\]#[include valvetag.cfg]#" \
+                "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
+        fi
+    done
     local include
-    for include in "[include lanetag_klipper.cfg]" "[include qidi_user.cfg]"; do
+    for include in "[include valvetag.cfg]" "[include qidi_user.cfg]"; do
         grep -qxF "$include" "$PRINTER_CFG" && continue
-        cp "$PRINTER_CFG" "${PRINTER_CFG}.lanetag_klipper.bak"
+        cp "$PRINTER_CFG" "${PRINTER_CFG}.valvetag.bak"
         awk -v inc="$include" -v mark="$SAVE_MARK" '
             !done && index($0, mark) == 1 { print inc; print ""; done = 1 }
             { print }
-            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.lanetag_klipper.bak" > "$PRINTER_CFG"
+            END { if (!done) { print ""; print inc } }' "${PRINTER_CFG}.valvetag.bak" > "$PRINTER_CFG"
     done
 }
 
 render_update_conf() {
     # The Moonraker update-manager entry, rendered once with the clone's
-    # path baked in and never overwritten afterwards (an owner-enabled
-    # entry survives updates). is_enabled stays false until upstream
-    # carries the qidi platform: an enabled git_repo pointing at upstream
-    # would pull a qidi-less tree and halt klippy on the unknown platform.
+    # path and origin baked in and never overwritten afterwards (an
+    # owner-enabled entry survives updates). is_enabled stays false: the
+    # QIDI Moonraker build ships the update_manager component unloaded,
+    # and qidi/update.sh is the operative update path.
     local target="${CONFIG_DIR}/${UPDATE_CONF_NAME}"
     [ -f "$target" ] && return
-    { sed "s#@REPO_DIR@#${REPO_DIR}#g" "${REPO_DIR}/qidi/${UPDATE_CONF_NAME}"
+    local origin
+    origin="$(git -C "$REPO_DIR" remote get-url origin 2> /dev/null)" || origin="file://${REPO_DIR}"
+    { sed -e "s#@REPO_DIR@#${REPO_DIR}#g" -e "s#@ORIGIN_URL@#${origin}#g" \
+        "${REPO_DIR}/qidi/${UPDATE_CONF_NAME}"
       printf "is_enabled: false\n"; } > "$target"
 }
 
 add_moonraker_include() {
-    local include="[include lanetag-klipper.conf]"
+    local include="[include valvetag.conf]"
     [ -f "$MOONRAKER_CONF" ] || return
     grep -qxF "$include" "$MOONRAKER_CONF" && return
-    cp "$MOONRAKER_CONF" "${MOONRAKER_CONF}.lanetag_klipper.bak"
+    cp "$MOONRAKER_CONF" "${MOONRAKER_CONF}.valvetag.bak"
     printf '\n%s\n' "$include" >> "$MOONRAKER_CONF"
 }
 
+strip_old_moonraker_include() {
+    # The lanetag era's include line goes once the valvetag entry is in.
+    [ -f "$MOONRAKER_CONF" ] || return 0
+    grep -qxF "[include lanetag-klipper.conf]" "$MOONRAKER_CONF" || return 0
+    cp "$MOONRAKER_CONF" "${MOONRAKER_CONF}.valvetag.bak"
+    grep -vxF "[include lanetag-klipper.conf]" "${MOONRAKER_CONF}.valvetag.bak" > "$MOONRAKER_CONF"
+}
+
 remove_moonraker_include() {
-    [ -f "$MOONRAKER_CONF" ] || return
-    grep -qxF "[include lanetag-klipper.conf]" "$MOONRAKER_CONF" || return
-    cp "$MOONRAKER_CONF" "${MOONRAKER_CONF}.lanetag_klipper-uninstall.bak"
-    grep -vxF "[include lanetag-klipper.conf]" "${MOONRAKER_CONF}.lanetag_klipper-uninstall.bak" > "$MOONRAKER_CONF"
+    [ -f "$MOONRAKER_CONF" ] || return 0
+    grep -q -e '\[include valvetag\.conf\]' -e '\[include lanetag-klipper\.conf\]' \
+        "$MOONRAKER_CONF" || return 0
+    cp "$MOONRAKER_CONF" "${MOONRAKER_CONF}.valvetag-uninstall.bak"
+    grep -v -e '\[include valvetag\.conf\]' -e '\[include lanetag-klipper\.conf\]' \
+        "${MOONRAKER_CONF}.valvetag-uninstall.bak" > "$MOONRAKER_CONF"
 }
 
 render_unit() {
@@ -104,7 +121,7 @@ render_unit() {
     sed -e "s#@REPO_DIR@#${REPO_DIR}#g" -e "s#@PRINTER_DATA@#${PRINTER_DATA}#g" \
         -e "s#@KLIPPER_DIR@#${KLIPPER_DIR:-}#g" \
         "${REPO_DIR}/qidi/${UNIT}" > "$tmp"
-    if [ -n "${LANETAG_SANDBOX:-}" ]; then
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
         mv "$tmp" "${UNIT_DIR}/${UNIT}"
     else
         run_root mv "$tmp" "${UNIT_DIR}/${UNIT}"
@@ -115,16 +132,16 @@ render_unit() {
 
 restart_services() {
     msg "Restarting Moonraker and Klipper"
-    if [ -n "${LANETAG_SANDBOX:-}" ]; then
+    if [ -n "${VALVETAG_SANDBOX:-}" ]; then
         printf '%s\n' "systemctl restart moonraker" "systemctl restart klipper" \
-            >> "${LANETAG_ACTION_LOG:?set LANETAG_ACTION_LOG with LANETAG_SANDBOX}"
+            >> "${VALVETAG_ACTION_LOG:?set VALVETAG_ACTION_LOG with VALVETAG_SANDBOX}"
         return
     fi
     sudo systemctl restart moonraker
     state=$(curl -s -m 5 "http://127.0.0.1:7125/printer/objects/query?print_stats=state" 2> /dev/null \
         | sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
     case "$state" in
-        printing|paused) echo "A print is $state; LaneTag for Klipper starts at Klipper's next restart." ;;
+        printing|paused) echo "A print is $state; valve-tag starts at Klipper's next restart." ;;
         *) sudo systemctl restart klipper ;;
     esac
 }

@@ -1,11 +1,14 @@
+# Fake cards, sessions and readers: duck-typed doubles over byte buffers.
+# pyright: reportAttributeAccessIssue=false, reportOptionalMemberAccess=false, reportArgumentType=false
+
 import ctypes
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-from lanetag.readers import base, ccid, detect, pn532, rc522
-from lanetag.readers.base import KeySet
-from lanetag.tag import KIND_MIFARE_CLASSIC, KIND_TYPE2
-from lanetag.transport import usbfs
+from valvetag.readers import base, ccid, detect, pn532, rc522
+from valvetag.readers.base import KeySet
+from valvetag.tag import KIND_MIFARE_CLASSIC, KIND_TYPE2
+from valvetag.transport import usbfs
 
 
 class FakeCard(base.CardSession):
@@ -141,7 +144,7 @@ class FakeAcr122uSlot:
 class Acr122uTest(unittest.TestCase):
     def test_ntag216_beyond_page_44(self):
         from helpers import mime_record, type2_tag
-        from lanetag import decoders
+        from valvetag import decoders
 
         payload = (
             b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'
@@ -204,7 +207,7 @@ class FakeAcr122uMifare:
 
 class Acr122uMifareTest(unittest.TestCase):
     def test_custom_key_tag_through_pn532(self):
-        from lanetag import decoders
+        from valvetag import decoders
 
         uid = bytes.fromhex("012772F0")
         key = bytes.fromhex("001122334455")
@@ -264,8 +267,8 @@ class FakeAcr122uReaderSlot(FakeAcr122uMifare):
 
 class Acr122uBeepTest(unittest.TestCase):
     def reader(self, leave_after=None):
-        from lanetag import decoders
-        from lanetag.readers.base import DEFAULT_MIFARE_KEYS
+        from valvetag import decoders
+        from valvetag.readers.base import DEFAULT_MIFARE_KEYS
 
         uid = bytes.fromhex("40F7EA3E")
         key = DEFAULT_MIFARE_KEYS[0]
@@ -510,7 +513,7 @@ class Rc522Test(unittest.TestCase):
 
     def test_reads_ntag(self):
         from helpers import mime_record, type2_tag
-        from lanetag import decoders
+        from valvetag import decoders
 
         payload = (
             b'{"protocol":"openspool","version":"1.0","brand":"SUNLU","type":"PLA",'

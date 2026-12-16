@@ -19,12 +19,12 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
                                 "python"))
 
-from lanetag import decoders  # noqa: E402
-from lanetag.readers.base import ReaderError  # noqa: E402
-from lanetag.readers.detect import READER_TYPES, open_reader  # noqa: E402
-from lanetag.transport import usbfs  # noqa: E402
-from lanetag.transport.serial_port import usb_serial_ports  # noqa: E402
-from lanetag.transport.usb_serial import usb_ports  # noqa: E402
+from valvetag import decoders  # noqa: E402
+from valvetag.readers.base import ReaderError  # noqa: E402
+from valvetag.readers.detect import READER_TYPES, open_reader  # noqa: E402
+from valvetag.transport import usbfs  # noqa: E402
+from valvetag.transport.serial_port import usb_serial_ports  # noqa: E402
+from valvetag.transport.usb_serial import usb_ports  # noqa: E402
 
 
 def list_hardware():

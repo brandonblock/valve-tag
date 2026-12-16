@@ -27,7 +27,7 @@ under `python/`.
   the human merges. Never commit on `main`.
 - The printer deploys through `qidi/install.sh` + `qidi/reconcile.sh`
   only; install scripts run against `tests/test_qidi_install.py`'s sandbox
-  (`LANETAG_SANDBOX=1`) and any printer-side change is phase-gated on
+  (`VALVETAG_SANDBOX=1`) and any printer-side change is phase-gated on
   owner sign-off with sidecar backups and a one-command rollback ready.
 - New content stays free of house, shop and personal-life specifics (no
   addresses, hostnames, device identifiers, family or shop references).

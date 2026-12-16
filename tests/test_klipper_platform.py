@@ -1,6 +1,9 @@
 """The "klipper" platform (any Klipper printer: one toolhead, or AFC lanes),
 against a minimal fake Klipper."""
 
+# The fake Klipper runs on duck-typed doubles and config maps.
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false
+
 import os
 import sys
 import unittest
@@ -8,9 +11,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "python"))
 
-from lanetag import klipper_plugin  # noqa: E402
-from lanetag.platforms import klipper as platform  # noqa: E402
-from lanetag.tag import Tag  # noqa: E402
+from valvetag import klipper_plugin  # noqa: E402
+from valvetag.platforms import klipper as platform  # noqa: E402
+from valvetag.tag import Tag  # noqa: E402
 
 
 class CommandError(Exception):
@@ -283,7 +286,7 @@ class KlipperPlatformTest(unittest.TestCase):
             gcode.scripts,
             ["SET_SPOOL_ID LANE=lane2 SPOOL_ID=", "SET_SPOOL_ID LANE=lane3 SPOOL_ID=20"],
         )
-        # AFC sets the active spool and lane_data, not lanetag-nfc.
+        # AFC sets the active spool and lane_data; the plugin adds neither.
         self.assertEqual((webhooks.calls, written), ([], []))
         self.assertIn("Lane lane3 is now", gcode.info[-1])
 
@@ -340,7 +343,7 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def test_lane_tags_registered(self):
         plugin, _, _ = make_plugin()
-        status = plugin.printer.lookup_object("lane_tags lanetag_klipper").get_status(0.0)
+        status = plugin.printer.lookup_object("lane_tags valvetag").get_status(0.0)
         self.assertEqual(status["tags"]["pending"], None)
 
 

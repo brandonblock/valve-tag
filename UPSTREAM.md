@@ -18,10 +18,14 @@ remote when picking; the pick helper fetches on demand).
 
 Upstream commits reach this tree only as cherry-picks, never merges. A
 daily watcher logs upstream commits with a note on which ones touch our
-surface. A pick applies through the path/name rewrite map (the post-rename
-tree keeps different paths from upstream), then gates on the test suite
-before it can land. Picks judged unwanted, or adaptations beyond the
-mechanical rewrite, are recorded in this file's ledger below.
+surface. A pick applies through the path/name rewrite map (the tree now
+carries the valvetag name: paths `python/lanetag/` -> `python/valvetag/`,
+the section `[lanetag_klipper]` -> `[valvetag]`, the extras entry
+`qidi/lanetag_klipper.py` -> `qidi/valvetag.py`, and the config/unit/udev
+file names; wire keys like the `lanetag_*` lane_data and saved-variable
+keys and the `lanetag` log channel are kept), then gates on the test
+suite before it can land. Picks judged unwanted, or adaptations beyond
+the mechanical rewrite, are recorded in this file's ledger below.
 
 ## The frozen ratchet
 
@@ -93,3 +97,21 @@ Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
   format name instead of a removed vendor name. The gate-clean files
   touched in the same pass (transport docstrings, `_active_spool` dead
   stores, dead slots keys) need no ledger entry.
+- 2026-12-15 (valvetag rename): the fork carries its own name. Paths
+  `python/lanetag/` -> `python/valvetag/`, section `[lanetag_klipper]` ->
+  `[valvetag]`, extras entry `qidi/lanetag_klipper.py` -> `qidi/valvetag.py`
+  (the section name names the extras file, so the entry file must be
+  `valvetag.py`), `valvetag.cfg`, `qidi/valvetag.conf`,
+  `qidi/99-valvetag.rules`, `qidi/valvetag-qidi-reconcile.service`; the
+  core class is `ValvetagKlipper`; `LANETAG_*` installer envs are now
+  `VALVETAG_*`; the Moonraker entry's origin is an `@ORIGIN_URL@`
+  placeholder substituted from the clone at render. Kept as wire surface:
+  the `lanetag_*` lane_data and saved-variable keys, the `lanetag` log
+  channel (`LOGGER_NAME` in names.py, deliberately not derived from
+  NAME), and the ff_nfc object alias. `lanetag_klipper` joined
+  `LEGACY_NAMES` so an upstream-era install's section settings merge into
+  `[valvetag]`, and the shell pass (common.sh add_includes,
+  reconcile.sh, uninstall.sh) rewrites and tears down both older name
+  generations. The exempt files keep upstream formatting: their string
+  edits (log prefixes, docstrings, fixture names) are divergences this
+  entry records.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# LaneTag for Klipper (lanetag-klipper) installer for Qidi printers on
+# valve-tag (valve-tag) installer for Qidi printers on
 # Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16 of the
 # QIDI Box, via the "qidi" platform. This is the only installer in the
 # tree; see README.md.
@@ -35,7 +35,7 @@ msg "Applying the module link, config includes, unit and udev rule"
 bash "${REPO_DIR}/qidi/reconcile.sh"
 
 if systemctl is-active --quiet pcscd.socket pcscd.service 2> /dev/null; then
-    warn "pcscd is running and claims PC/SC readers (ACR122U, ACR1552U) before LaneTag for Klipper can."
+    warn "pcscd is running and claims PC/SC readers (ACR122U, ACR1552U) before valve-tag can."
     warn "If you use one of those, stop it: sudo systemctl disable --now pcscd.socket pcscd.service"
 fi
 

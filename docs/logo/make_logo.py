@@ -1,36 +1,34 @@
-"""Generate the LaneTag for Klipper (lanetag-klipper) logos from LaneTag
-Station Wi-Fi's.
+"""Generate the valve-tag logos.
 
-Usage: python make_logo.py LANETAG_LOGO_DIR Poppins-Bold.ttf OUTPUT_DIR
+Usage: python make_logo.py OUTPUT_DIR
 
-LANETAG_LOGO_DIR is LaneTag's docs/logo (lanetag-logo.svg,
-lanetag-mark.svg). The wired reader keeps LaneTag's spool and reader card;
-the ESP32 board becomes a USB-A plug at the same cable end, LaneTag's own
-tag and Wi-Fi arcs are dropped, the orange accent becomes teal, and a
-"KLIPPER" tag sits under the wordmark (LaneTag's
-canvas and wordmark size are kept, so the family logos line up). The tag is
-Poppins Bold (SIL OFL), converted to outlines like LaneTag's wordmark.
-Needs fontTools.
+The mark is Valve Oil's spool-with-a-valve (their favicon geometry) with
+the wired reader's USB-A plug hanging off a short cable, so the hybrid
+reads as "the filament tag reader for the Valve Oil printer". The
+wordmark is SVG text in Poppins/sans-serif bold; outlining it like the
+old LaneTag lockup needs the font file, which this generator does not
+ship. No LaneTag artwork is embedded: the previous lockup was derived
+from LaneTag's logo and went with the rename. Needs nothing beyond the
+standard library (writes three SVGs: valvetag-logo.svg,
+valvetag-logo-dark.svg, valvetag-mark.svg).
 """
 import os
-import re
 import sys
 
-from fontTools.pens.boundsPen import BoundsPen
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTFont
-
-SRC, FONT, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 
 INK = "#1b2632"
 SLATE_D = "#243241"
+SLATE_L = "#3b4b5c"
 GREY = "#c8d0d8"
 WHITE = "#ffffff"
 DARK_TEXT = "#eef2f6"
-# LaneTag's orange -> teal for the wired reader
-ACCENT = {"#f28a1e": "#14a3a3", "#c9650f": "#0b7676"}
-TEAL = ACCENT["#f28a1e"]
+# Valve Oil's palette: amber spool flange and drips, red valve handle.
+AMBER = "#F2B05A"
+AMBER_D = "#E39A3E"
+RED = "#C84A5A"
+RED_D = "#A93C4B"
+BADGE = "#0D1117"
 
 
 def f(v):
@@ -39,16 +37,41 @@ def f(v):
     return "0" if s == "-0" else s
 
 
-def recolor(svg):
-    for old, new in ACCENT.items():
-        svg = svg.replace(old, new)
-    return svg
+def valve_spool(stroke, body_fill):
+    """The Valve Oil spool with its valve handle; stroke is the outline
+    color against the background, body_fill the spool barrel."""
+    x, y, w, h = 50, 150, 200, 190
+    o = ['<g id="spool">']
+    o.append('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="5"/>'
+             % (f(x), f(y), f(w), f(h), body_fill, stroke))
+    o.append('<ellipse cx="150" cy="340" rx="100" ry="32" fill="%s" stroke="%s" stroke-width="5"/>'
+             % (body_fill, stroke))
+    # flange grooves
+    o.append('<path d="M50,190 Q150,220 250,190" stroke="%s" stroke-width="7" fill="none" opacity="0.9"/>'
+             % AMBER)
+    o.append('<path d="M50,300 Q150,330 250,300" stroke="%s" stroke-width="7" fill="none" opacity="0.9"/>'
+             % AMBER)
+    o.append('<ellipse cx="150" cy="150" rx="100" ry="32" fill="%s" stroke="%s" stroke-width="6"/>'
+             % (AMBER, stroke))
+    o.append('<ellipse cx="150" cy="150" rx="34" ry="11" fill="%s"/>' % AMBER_D)
+    # valve stem and handle (Valve Oil's mark)
+    o.append('<rect x="136" y="70" width="28" height="82" fill="%s" stroke="%s" stroke-width="5"/>'
+             % (body_fill, stroke))
+    o.append('<rect x="88" y="34" width="124" height="38" fill="%s"/>' % RED_D)
+    o.append('<ellipse cx="150" cy="72" rx="62" ry="19" fill="%s"/>' % RED_D)
+    o.append('<ellipse cx="150" cy="34" rx="62" ry="19" fill="%s" stroke="%s" stroke-width="5"/>'
+             % (RED, stroke))
+    # the drip that marks the oil
+    o.append('<path d="M150,392 C164,412 180,428 180,444 A30,28 0 0 1 120,444 C120,428 136,412 150,392 Z" '
+             'fill="%s" stroke="%s" stroke-width="5"/>' % (AMBER, stroke))
+    o.append("</g>")
+    return "\n".join(o)
 
 
-def usb_plug(ax, ay, deg=4):
+def usb_plug(ax, ay, deg=8):
     """USB-A plug hanging from the cable end (ax, ay)."""
-    bw, bh = 50, 62          # overmold
-    sw, sh = 40, 46          # metal shell
+    bw, bh = 50, 62
+    sw, sh = 40, 46
     x, y = ax - bw / 2, ay - 4
     cx, ty = ax, y + 12
     o = ['<g id="usb-plug" transform="rotate(%s %s %s)">' % (deg, f(ax), f(ay))]
@@ -56,7 +79,6 @@ def usb_plug(ax, ay, deg=4):
              % (f(ax - 9), f(y - 10), SLATE_D, INK))
     o.append('<rect x="%s" y="%s" width="%d" height="%d" rx="10" fill="%s" stroke="%s" stroke-width="3"/>'
              % (f(x), f(y), bw, bh, SLATE_D, INK))
-    # USB trident
     o.append('<g id="usb-symbol" fill="none" stroke="%s" stroke-width="3.2" stroke-linecap="round" '
              'stroke-linejoin="round">' % GREY)
     o.append('<path d="M%s %sV%s"/>' % (f(cx), f(ty + 34), f(ty + 4)))
@@ -68,7 +90,6 @@ def usb_plug(ax, ay, deg=4):
     o.append('<circle cx="%s" cy="%s" r="3.4" fill="%s"/>' % (f(cx - 11), f(ty + 11), GREY))
     o.append('<rect x="%s" y="%s" width="6.8" height="6.8" fill="%s"/>' % (f(cx + 7.6), f(ty + 5.6), GREY))
     o.append('<circle cx="%s" cy="%s" r="3.6" fill="%s"/>' % (f(cx), f(ty + 36), GREY))
-    # metal shell with its two slots
     sx, sy = ax - sw / 2, y + bh - 3
     o.append('<rect x="%s" y="%s" width="%d" height="%d" rx="3" fill="%s" stroke="%s" stroke-width="3"/>'
              % (f(sx), f(sy), sw, sh, GREY, INK))
@@ -80,73 +101,53 @@ def usb_plug(ax, ay, deg=4):
     return "\n".join(o)
 
 
-def text_path(text, x, baseline, size, color, path_id, tracking=0.02):
-    """text in Poppins Bold as one outlined path; returns (svg, width)."""
-    font = TTFont(FONT)
-    gs, cmap = font.getGlyphSet(), font.getBestCmap()
-    s = size / font["head"].unitsPerEm
-    px, ds = x, []
-    for ch in text:
-        pen = SVGPathPen(gs, ntos=f)
-        gs[cmap[ord(ch)]].draw(TransformPen(pen, (s, 0, 0, -s, px, baseline)))
-        ds.append(pen.getCommands())
-        px += gs[cmap[ord(ch)]].width * s + tracking * size
-    return '<path id="%s" fill="%s" d="%s"/>' % (path_id, color, "".join(ds)), px - x - tracking * size
+def cable(stroke):
+    """A short cable from the spool's barrel to the plug anchor."""
+    return ('<path id="cable" d="M240,300 C292,318 306,344 322,374" fill="none" '
+            'stroke="%s" stroke-width="10" stroke-linecap="round"/>' % stroke)
 
 
-
-def wordmark_ink():
-    """Ink box of LaneTag's wordmark (LaneTag make_logo.py: x 444,
-    baseline 244, size 128, tracking -0.01)."""
-    font = TTFont(FONT)
-    gs, cmap = font.getGlyphSet(), font.getBestCmap()
-    s = 128 / font["head"].unitsPerEm
-    pen_x, box = 444, None
-    for ch in "LaneTag":
-        g = gs[cmap[ord(ch)]]
-        bp = BoundsPen(gs)
-        g.draw(TransformPen(bp, (s, 0, 0, -s, pen_x, 244)))
-        if bp.bounds:
-            b = bp.bounds
-            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
-        pen_x += g.width * s - 0.01 * 128
-    return box
+def mark_badge():
+    """The square badge: Valve Oil's rounded dark tile, spool with valve,
+    and the reader's USB plug."""
+    return "\n".join(
+        [
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 520">',
+            "<title>valve-tag</title>",
+            '<rect x="0" y="0" width="470" height="470" rx="96" fill="%s"/>' % BADGE,
+            cable(GREY),
+            usb_plug(322, 374),
+            valve_spool("#eef2f6", "#F0F0F0"),
+            "</svg>",
+        ]
+    )
 
 
-def tag(word):
-    """Teal tag under the wordmark, right-aligned with its ink; the
-    canvas and the wordmark stay exactly LaneTag's."""
-    size, pad_x, h, gap = 40, 16, 56, 18
-    x0, _, x1, y1 = wordmark_ink()      # y1: bottom of the "g"
-    _, w = text_path(word, 0, 0, size, WHITE, "word-tag")
-    tw = w + 2 * pad_x
-    x, top = x1 - tw, y1 + gap
-    # cap height of Poppins Bold ~0.7 em: centre the letters in the tag
-    glyphs, _ = text_path(word, x + pad_x, top + h / 2 + 0.35 * size, size, WHITE,
-                          "word-" + word.lower())
-    rect = '<rect x="%s" y="%s" width="%s" height="%d" rx="12" fill="%s"/>' % (f(x), f(top), f(tw), h, TEAL)
-    return '<g id="%s-tag">\n%s\n%s\n</g>' % (word.lower(), rect, glyphs)
+def lockup(text_fill, stroke, body_fill, badge=None):
+    """Wide lockup: the spool mark and the wordmark."""
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 470" width="1180" height="470">',
+        "<title>valve-tag</title>",
+    ]
+    if badge:
+        parts.append(badge)
+    parts.append(cable(stroke))
+    parts.append(usb_plug(322, 374))
+    parts.append(valve_spool(stroke, body_fill))
+    parts.append(
+        '<text id="wordmark" x="420" y="290" font-family="Poppins, \'Segoe UI\', \'DejaVu Sans\', sans-serif" '
+        'font-size="150" font-weight="700" letter-spacing="-3" fill="%s">valve-tag</text>' % text_fill
+    )
+    parts.append("</svg>")
+    return "\n".join(parts)
 
 
-def lockup(src_svg, lane_color):
-    svg = recolor(src_svg)
-    d = re.search(r'<g id="cable".*?<path d="([^"]+)"', svg, re.S).group(1)
-    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", d)]
-    svg = re.sub(r'<g id="esp32".*?</g>\n', usb_plug(nums[-2], nums[-1]) + "\n", svg, count=1, flags=re.S)
-    if 'id="usb-plug"' not in svg:
-        raise SystemExit("no esp32 group in " + SRC)
-    svg = re.sub(r'(<path id="word-lane" fill=")[^"]+', r"\g<1>" + lane_color, svg)
-    t = tag("KLIPPER")
-    svg = svg.replace("<title>LaneTag</title>", "<title>LaneTag for Klipper (lanetag-klipper)</title>")
-    return svg.replace("</svg>", t + "\n</svg>")
-
-
-src = open(os.path.join(SRC, "lanetag-logo.svg"), encoding="utf-8").read()
-# LaneTag's own tag and Wi-Fi arcs belong to LaneTag Station Wi-Fi only
-src = re.sub(r'<g id="(?:esp32-tag|wifi)"[^>]*>.*?</g>\n?', "", src, flags=re.S)
-src = re.sub(r"<title>[^<]*</title>", "<title>LaneTag</title>", src)
-for name, lane in (("lanetag-nfc-logo.svg", SLATE_D), ("lanetag-nfc-logo-dark.svg", DARK_TEXT)):
-    open(os.path.join(OUT, name), "w", encoding="utf-8").write(lockup(src, lane))
-mark = recolor(open(os.path.join(SRC, "lanetag-mark.svg"), encoding="utf-8").read())
-mark = mark.replace("<title>LaneTag</title>", "<title>LaneTag for Klipper (lanetag-klipper)</title>")
-open(os.path.join(OUT, "lanetag-nfc-mark.svg"), "w", encoding="utf-8").write(mark)
+os.makedirs(OUT, exist_ok=True)
+open(os.path.join(OUT, "valvetag-logo.svg"), "w", encoding="utf-8").write(
+    lockup(SLATE_D, INK, "#F0F0F0")
+)
+open(os.path.join(OUT, "valvetag-logo-dark.svg"), "w", encoding="utf-8").write(
+    lockup(DARK_TEXT, DARK_TEXT, SLATE_D)
+)
+open(os.path.join(OUT, "valvetag-mark.svg"), "w", encoding="utf-8").write(mark_badge())
+print("wrote valvetag-logo.svg, valvetag-logo-dark.svg, valvetag-mark.svg to " + OUT)

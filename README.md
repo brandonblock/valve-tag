@@ -1,15 +1,16 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/lanetag-nfc-logo-dark.svg">
-  <img alt="LaneTag for Klipper" src="docs/logo/lanetag-nfc-logo.svg" width="520">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/valvetag-logo-dark.svg">
+  <img alt="valve-tag" src="docs/logo/valvetag-logo.svg" width="520">
 </picture>
 
-# LaneTag for Klipper (lanetag-klipper)
+# valve-tag
 
-**Formerly lanetag-nfc / LaneTag USB / FF_NFC.** From v0.12.0 the plugin's
-own name is `lanetag_klipper` too: the `[lanetag_klipper]` section, Klipper
-object and plugin name (up to v0.11 all `ff_nfc`). Updated printers move
-over by themselves; see
-[Renamed to lanetag_klipper](#renamed-to-lanetag_klipper-v0120). The `NFC_*`
+**A hard fork of [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper)
+carrying its own name.** The plugin began as `ff_nfc` (to lanetag-klipper
+v0.11), became `lanetag_klipper` in v0.12.0, and is now `valvetag`: the
+`[valvetag]` section, Klipper object and extras module. Installs on the
+old names move over by themselves (the installer rewrites includes, links
+and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
 commands are unchanged.
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
@@ -51,8 +52,8 @@ NFC tag  ──► decode (OpenSpool, OpenPrintTag, TigerTag, ...) ─┐
 | **ACR122U** | USB (CCID) | ISO 14443A | Tested. MIFARE Classic is read through its internal PN532. |
 | Other PC/SC readers: ACR1252U, ACR1255U, Identiv, ... | USB (CCID) | depends on the reader | Same driver: any reader with the PC/SC Part 3 storage-card commands. |
 | **PN532** | USB-serial adapter (CH340, CP210x, PL2303, FTDI) | ISO 14443A | Tested with an all-in-one USB-C "PN532 V2.0" board (CH340E, HSU wired in). On other boards, set **HSU/UART** mode (both switches off on the common red and blue boards). Cannot read ISO 15693 (OpenPrintTag). |
-| **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which LaneTag for Klipper sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
-| **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; LaneTag for Klipper does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U for now. |
+| **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which valve-tag sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
+| **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; valve-tag does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U for now. |
 | **RC522** (MFRC522) | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A | SPI only, so it needs the bridge. Power it from 3.3 V. Cannot read ISO 15693 (OpenPrintTag). |
 
 `reader: auto` (the default) uses the first CCID reader it finds, then probes
@@ -94,7 +95,7 @@ valve-tag installs on Qidi printers running Valve Oil:
 ### Qidi (Valve Oil)
 
 On a Qidi printer running [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil)
-(Max 3, Max 4, Plus 4, ...), LaneTag for Klipper drives the printer's external
+(Max 3, Max 4, Plus 4, ...), valve-tag drives the printer's external
 spool: a scan of a tagged spool writes slot 16 of the QIDI Box - the filament
 ID and color the stock touchscreen's Load flow uses - binds the Spoolman
 spool, and updates lane_data for slicers and screens.
@@ -118,11 +119,11 @@ spool, and updates lane_data for slicers and screens.
 Install: as the user Klipper runs as,
 
 ```sh
-cd ~ && git clone https://github.com/DIEHARDave/lanetag-klipper.git
-bash ~/lanetag-klipper/qidi/install.sh
+cd ~ && git clone https://github.com/DIEHARDave/valve-tag.git
+bash ~/valve-tag/qidi/install.sh
 ```
 
-It links the Klipper module, includes `lanetag_klipper.cfg` and your
+It links the Klipper module, includes `valvetag.cfg` and your
 settings from `qidi/qidi_user.cfg`, adds the udev rule and the plugdev
 group, registers the Moonraker update entry, and restarts Klipper and
 Moonraker. The update entry ships **disabled**: QIDI's Moonraker build
@@ -136,46 +137,42 @@ Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 `qidi/uninstall.sh` removes the module, the config entries, the udev rule
 and the update entry. The clone stays (your `qidi_user.cfg` with it).
 
-## Renamed to lanetag_klipper (v0.12.0)
+## The name
 
-Up to v0.11 the plugin's own name was `ff_nfc`: the Klipper section and
-object, the plugin folder and the update entry (`[update_manager ff_nfc]`)
-were `ff_nfc`, and `ff_nfc.cfg` carried the section. From v0.12.0 all of
-these are `lanetag_klipper`. The `NFC_*` commands, your settings and the
-slots' spools stay as they are.
+The plugin has carried three names: `ff_nfc` (its original), then
+`lanetag_klipper` (lanetag-klipper v0.12.0), now `valvetag` (this fork).
+The `NFC_*` commands, your settings and the slots' spools stay as they
+are across all three.
 
-An updated printer moves over by itself. The update keeps the old entry
-files, so Klipper first starts under the old name. About 10 seconds after
-Klipper is ready (not while printing) the plugin renames what the old name
-was in, keeps a copy of each file it changes as
-`<file>.before-lanetag_klipper`, and restarts Klipper (and Moonraker where
-its config changed):
+A printer on an older name moves over when this fork installs: the
+installer and its boot-time reconcile rewrite the old `[include]` lines,
+relink the extras module and the config files, replace the rendered
+Moonraker entry and the udev rule, and retire the old reconcile unit.
+Each changed file keeps a copy as `<file>.before-valvetag`; the
+in-plugin migration (about 10 seconds after Klipper is ready, never
+while printing) renames anything the shell pass missed, backs its
+changes up the same way, and restarts Klipper.
 
-* **Qidi on Valve Oil:** the installer's `add_includes` rewrites the
-  `[include ff_nfc.cfg]` line, and `reconcile.sh` relinks the module and
-  config files under the new names at boot or install, before Klipper
-  starts.
-
-A `[ff_nfc]` section the move missed still works: its
-settings apply to `[lanetag_klipper]`, and the plugin's log says so.
+A `[ff_nfc]` or `[lanetag_klipper]` section the move missed still works:
+its settings apply to `[valvetag]`, and the plugin's log says so.
 `NFC_STATUS` says when the move couldn't finish. The tag keys in `lane_data`
 are `lanetag_uid` and `lanetag_name` (`ff_nfc_uid` and `ff_nfc_name` before
 are read and replaced).
 
 ## Configuration
 
-[`lanetag_klipper.cfg`](lanetag_klipper.cfg) lists every option. Plugin
+[`valvetag.cfg`](valvetag.cfg) lists every option. Plugin
 updates replace that file, so put your settings in a section of your own in
 `qidi/qidi_user.cfg` (the installer links it into `printer_data/config`;
 your settings survive updates):
 
 ```ini
-[lanetag_klipper]
+[valvetag]
 prompt_timeout: 90
 spoolman_auto_create: True
 ```
 
-Klipper merges both `[lanetag_klipper]` sections, and yours wins.
+Klipper merges both `[valvetag]` sections, and yours wins.
 
 ## Using it
 
@@ -244,20 +241,20 @@ Without Spoolman, only the tag's material and color are used.
 Moonraker's `lane_data` (which OrcaSlicer reads) has one
 writer per printer, as the
 [lane-status-spec](https://github.com/prestonbrown/lane-status-spec) sets
-out: the module that owns the slots. LaneTag for Klipper is a tag reader, so by default
+out: the module that owns the slots. valve-tag is a tag reader, so by default
 (`lane_data: auto`) it hands the spool to that writer and leaves the entry
 alone:
 
-| Printer | Writes `lane_data` | LaneTag for Klipper hands the spool over with |
+| Printer | Writes `lane_data` | valve-tag hands the spool over with |
 |---|---|---|
-| Qidi on Valve Oil | LaneTag for Klipper (slot 1) | writes it itself |
+| Qidi on Valve Oil | valve-tag (slot 1) | writes it itself |
 | Other Klipper with AFC | AFC | `SET_SPOOL_ID` |
-| Other Klipper, one toolhead | nobody: LaneTag for Klipper | |
+| Other Klipper, one toolhead | nobody: valve-tag | |
 
 `NFC_STATUS` names the writer. `lane_data: always` writes the entry after
 every assignment anyway; `lane_data: off` never does.
 
-Where LaneTag for Klipper writes the entry, it adds the spool's details to it:
+Where valve-tag writes the entry, it adds the spool's details to it:
 material, color, Spoolman `spool_id`, name, vendor and nozzle and bed
 temperatures. A Spoolman spool whose filament has an `orca_filament_id`
 extra field (OrcaSlicer's `OF...` id, as spoolman-lane-sync uses it) also
@@ -266,16 +263,16 @@ of a generic one. Numeric preset codes there are skipped. The entry
 is found by its `lane` field. Entries written by older installs under the
 `ff_nfc` key names are taken over in place.
 
-### Tag reader status for UIs (`lane_tags lanetag_klipper`)
+### Tag reader status for UIs (`lane_tags valvetag`)
 
-LaneTag for Klipper publishes the Klipper object `lane_tags lanetag_klipper`, the tag reader part
+valve-tag publishes the Klipper object `lane_tags valvetag`, the tag reader part
 of the [lane-status-spec](https://github.com/prestonbrown/lane-status-spec)
 (section 2.4) for a reader that isn't the lane module itself. A UI can show
 whether the reader answers and offer the lanes for a scanned tag:
 
 ```json
 {"spec_version": "0.1", "version": "<plugin version>",
- "tags": {"readers": {"lanetag_klipper": {"type": "pn532", "alive": true, "lanes": [],
+ "tags": {"readers": {"valvetag": {"type": "pn532", "alive": true, "lanes": [],
                                  "port": "/dev/ttyUSB0"}},
           "lanes": {},
           "pending": {"uid": "04A1B2C3D4E5F6",
@@ -285,7 +282,7 @@ whether the reader answers and offer the lanes for a scanned tag:
 
 * `type` is the reader chip: `pn532`, `rc522`, `pn5180`, or `ccid` for a
   PC/SC reader such as the ACR122U; `null` until a reader was found.
-* LaneTag for Klipper's reader is one shared reader that tags are held up to, so it
+* valve-tag's reader is one shared reader that tags are held up to, so it
   serves no lane and `tags.lanes` stays empty.
 * `pending` is the scan waiting for a lane: its tag UID (
   label) and Spoolman spool (`null` without one), or `null`.
@@ -299,7 +296,7 @@ LaneTag Bridge ([lanetag-usb-bridge](https://github.com/DIEHARDave/lanetag-bridg
 is an RFID/NFC to USB bridge: firmware for an ESP32 or Seeed XIAO (SAMD21,
 RP2350) board that puts a PN532, an RC522 or a PN5180 on the printer's
 USB port. The printer sees **a PN532 on a USB serial port** whichever chip is
-fitted, so LaneTag for Klipper uses its PN532 driver for all three. There is nothing to
+fitted, so valve-tag uses its PN532 driver for all three. There is nothing to
 configure here: `reader: auto` (the default) finds the bridge, as does
 `reader: pn532`.
 
@@ -310,11 +307,11 @@ configure here: `reader: auto` (the default) finds the bridge, as does
 - **Boards**: ESP32-C3, S2, S3 and C6 show up as a USB CDC-ACM port
   (`/dev/ttyACM0`; on kernels without the driver, over usbfs). Classic ESP32
   boards use their CP210x or CH340 chip. The bridge also runs on the Seeed
-  XIAO SAMD21 and XIAO RP2350; LaneTag for Klipper does not probe Seeed's USB vendor ID,
+  XIAO SAMD21 and XIAO RP2350; valve-tag does not probe Seeed's USB vendor ID,
   so name the port for those (`device: /dev/ttyACM0`).
 
 The bridge also reads ISO 15693 tags (OpenPrintTag) on a PN5180 through
-commands of its own, but LaneTag for Klipper does not use them yet. Wiring, pins and
+commands of its own, but valve-tag does not use them yet. Wiring, pins and
 flashing are in the bridge's README.
 
 **Status:** a PN532 on I2C through an ESP32-C3 bridge was found and read on
@@ -323,7 +320,7 @@ through it. The RC522 and PN5180 through the bridge have not been run on
 hardware yet.
 
 (The thin SPI bridge protocol in [docs/pn5180-bridge.md](docs/pn5180-bridge.md),
-where LaneTag for Klipper's own PN5180 and RC522 drivers do the chip work, has no
+where valve-tag's own PN5180 and RC522 drivers do the chip work, has no
 firmware. LaneTag Bridge covers the same chips.)
 
 ## Commands
@@ -331,7 +328,7 @@ firmware. LaneTag Bridge covers the same chips.)
 | Command | |
 |---------|--|
 | `NFC_STATUS` | Reader state, the last tag and enabled formats. |
-| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, an AFC lane), as `lane_tags lanetag_klipper` asks. |
+| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, an AFC lane), as `lane_tags valvetag` asks. |
 | `NFC_CANCEL` | Close the prompt. |
 | `NFC_CLEAR` | De-register the loaded spool: clears the slot binding and the active spool (the preset stays). |
 | `NFC_PROMPT` | Show the prompt for the last tag again. |
@@ -343,7 +340,7 @@ firmware. LaneTag Bridge covers the same chips.)
 | `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; MIFARE Classic and Type 4 tags, locked and unformatted tags are refused, and the write waits for another tag. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
 
-`printer.lanetag_klipper` reports `state`, `reader`, `error`, `pending`
+`printer.valvetag` reports `state`, `reader`, `error`, `pending`
 and the `last` scan (UID, format, material, color, spool ID) for macros and
 other clients.
 `write` follows the last `NFC_WRITE`: `state` (`waiting`, `done`,
@@ -383,14 +380,14 @@ and pytest. The reader tests need a POSIX system (`fcntl`,
 `termios`): Linux or macOS, or WSL on Windows. Keep the code compatible
 with Python 3.8, the oldest interpreter the tree documents.
 
-Firmware specifics live in `python/lanetag/platforms/`: `klipper.py` (the
+Firmware specifics live in `python/valvetag/platforms/`: `klipper.py` (the
 generic base) and `qidi.py` (the Valve Oil external spool) read and set the
 slots and pick the lane_data writer. Everything else
-is shared. `qidi/lanetag_klipper.py` is the qidi entry point (linked into
+is shared. `qidi/valvetag.py` is the qidi entry point (linked into
 the running Klipper's extras by `qidi/reconcile.sh`), which also carries
 the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
 `uninstall.sh`).
-`python/lanetag/names.py` has the names, and `UPSTREAM.md` documents which
+`python/valvetag/names.py` has the names, and `UPSTREAM.md` documents which
 files stay byte-identical to upstream for cherry-picks.
 
 ## Credits
