@@ -1,0 +1,7 @@
+#!/bin/bash
+# Fake udevadm for the container harness: log and succeed.
+set -u
+STATE_DIR=/tmp/valvetag-fake-systemd
+mkdir -p "$STATE_DIR"
+printf 'udevadm %s\n' "$*" 2> /dev/null >> "$STATE_DIR/calls.log" || true
+exit 0
