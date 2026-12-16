@@ -101,10 +101,13 @@ spool, and updates lane_data for slicers and screens.
 * Works with an ACS ACR1552U USB reader on the printer's USB port (no
   pcscd needed; the reader is driven over usbfs, see [Readers](#readers)).
 * The QIDI filament ID comes from the spool's `qidi_filament_id` extra
-  field in Spoolman, else from QIDI's own filament catalog: the entry for
-  the spool's vendor and material, else the catalog's Generic entry for the
-  material (decorations like "PLA SILK" fold to their base). When nothing
-  matches, the scan warns and slot 16 keeps its filament.
+  field in Spoolman, else from the `filament_db` catalog: the entry for
+  the spool's vendor and material, else the catalog's Generic entry for
+  the material (decorations like "PLA SILK" fold to their base). When nothing
+  matches, the scan warns and slot 16 keeps its filament. On Valve Oil
+  26.12.14.1+ the shipped `qidi_user.cfg` points `filament_db` at VO's
+  own filament library, so the resolver reads what the touchscreen
+  reads; manage non-stock materials on the Valve Oil Filaments page.
 * `NFC_CLEAR` de-registers the loaded spool: the slot binding and the
   active spool clear, the preset stays. Unloading alone does not
   de-register (the printer cannot see a QIDI unload), so run `NFC_CLEAR`
@@ -382,10 +385,12 @@ the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
 files stay byte-identical to upstream for cherry-picks — `tools/upstream_pick.py`
 applies an upstream commit through that rewrite map.
 
-Two operator tools live in `tools/` as well: `nfc_scan.py` benches a
-reader without Klipper, and `patch_catalog_from_spoolman.py` derives
-additive QIDI filament-catalog entries from Spoolman's fleet (run it
-with `--catalog` to rehearse on local files before touching a printer).
+One operator tool lives in `tools/` as well: `nfc_scan.py` benches a
+reader without Klipper. (A former companion, the Spoolman-to-QIDI
+catalog patcher, is gone: Valve Oil 26.12.14.1's filament library
+replaced QIDI's catalog files as the source the touchscreen reads, so
+manage non-stock materials on the Valve Oil Filaments page and point
+`filament_db` at the library file instead.)
 
 ## Credits
 
