@@ -15,7 +15,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["python", "tests"]
+pythonpath = ["python", "tests", "."]
 addopts = "-q"
 
 # The frozen set: upstream-derived files kept byte-identical to

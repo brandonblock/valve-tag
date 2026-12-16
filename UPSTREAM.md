@@ -40,9 +40,10 @@ Between those states sits a third: a small deliberate divergence in an
 exempt file (the default platform name in `klipper_plugin.py`, recorded
 below). The file carrying it stays exempt from the style gate, the
 divergence is recorded in the ledger, and cherry-pick classification does
-not trust the list: `tools/upstream-pick` (delivered in a later PR)
-compares git blobs against upstream to decide whether a pick applies
-verbatim, so drift is detected mechanically rather than assumed away.
+not trust the list: `tools/upstream_pick.py` classifies each touched file
+against the rewrite map and compares git blobs against the upstream
+parent, so whether a pick applies verbatim or onto a diverged (ledgered)
+copy is detected mechanically rather than assumed away.
 
 Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
 
