@@ -1,6 +1,6 @@
 # Klipper extras entry point for valve-tag ([valvetag]) on
 # Qidi printers running Valve Oil (Max 3, Max 4, Plus4, ...): the "qidi"
-# platform, which writes the QIDI Box's external spool (slot 16).
+# platform, which writes the printer's external spool (slot 16).
 #
 # qidi/install.sh links this file into Klipper's klippy/extras directory.
 # The code lives in the plugin's own repository (the valvetag package under

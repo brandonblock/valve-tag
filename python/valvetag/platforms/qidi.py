@@ -1,5 +1,6 @@
 """Qidi printers on Valve Oil (Max 3, Max 4, Plus4, ...): the klipper
-platform (one toolhead) whose on-printer spool is slot 16 of the QIDI Box.
+platform (one toolhead) whose on-printer spool is the external spool
+(slot 16).
 
 A scan writes slot 16's filament ID and color (SAVE_VARIABLE
 filament_slot16 / color_slot16), which the stock touchscreen's Load flow

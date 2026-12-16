@@ -14,8 +14,8 @@ and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
 commands are unchanged.
 
 NFC/RFID filament tags for Qidi printers
-running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool, slot 16
-of the QIDI Box model, via the `qidi` platform. This fork is built and
+running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool
+(slot 16), via the `qidi` platform. This fork is built and
 tested for the Max 4.
 
 Tell the printer which spool you are loading by holding a tagged spool to
@@ -94,7 +94,7 @@ valve-tag installs on Qidi printers running Valve Oil:
 
 On a Qidi printer running [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil)
 (Max 3, Max 4, Plus 4, ...), valve-tag drives the printer's external
-spool: a scan of a tagged spool writes slot 16 of the QIDI Box - the filament
+spool: a scan of a tagged spool writes the external spool slot - the filament
 ID and color the stock touchscreen's Load flow uses - binds the Spoolman
 spool, and updates lane_data for slicers and screens.
 
