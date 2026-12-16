@@ -1,19 +1,34 @@
 """Material names: normalising what tags call a material."""
 
+from __future__ import annotations
+
 import re
+from collections.abc import Iterable
 
 # Spellings seen on tags -> the usual name.
 ALIASES = {
-    "PLA+": "PLA", "PLA PLUS": "PLA", "PLA-PLUS": "PLA", "PLA-S": "PLA",
-    "PETG+": "PETG", "PET-G": "PETG", "ABS+": "ABS", "ABS-S": "ABS",
-    "NYLON": "PA", "PA-S": "PA", "TPU-AMS": "TPU", "TPU 95A": "TPU",
-    "COPE": "CPE", "PCTG+": "PCTG",
+    "PLA+": "PLA",
+    "PLA PLUS": "PLA",
+    "PLA-PLUS": "PLA",
+    "PLA-S": "PLA",
+    "PETG+": "PETG",
+    "PET-G": "PETG",
+    "ABS+": "ABS",
+    "ABS-S": "ABS",
+    "NYLON": "PA",
+    "PA-S": "PA",
+    "TPU-AMS": "TPU",
+    "TPU 95A": "TPU",
+    "COPE": "CPE",
+    "PCTG+": "PCTG",
 }
 
 FILLERS = ("CF", "GF")
 
 
-def normalize(material, modifiers=None):
+def normalize(
+    material: str | None, modifiers: Iterable[str] | None = None
+) -> tuple[str | None, list[str]]:
     """(base material, modifiers) from free text such as 'PLA Silk' or
     'petg-cf'. Fillers stay part of the base ('PETG-CF')."""
     modifiers = list(modifiers or [])

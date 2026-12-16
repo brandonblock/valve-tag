@@ -6,8 +6,9 @@ USBDEVFS_* ioctl requests with bytes buffers, so the ioctl call sites here
 are exempted from the call-signature and argument checks (the fd is the
 open device node; its Optional comes from the close()/reopen lifecycle)."""
 
-# pyright: reportCallIssue=false, reportArgumentType=false
+from __future__ import annotations
 
+# pyright: reportCallIssue=false, reportArgumentType=false
 import contextlib
 import ctypes
 import errno
@@ -31,7 +32,7 @@ class UsbTimeout(UsbError):
 _IOC_NONE, _IOC_READ, _IOC_WRITE, _IOC_SIZEBITS = 0, 2, 1, 14
 
 
-def _ioc(direction, nr, size):
+def _ioc(direction: int, nr: int, size: int) -> int:
     return (direction << (16 + _IOC_SIZEBITS)) | (size << 16) | (ord("U") << 8) | nr
 
 
@@ -78,18 +79,26 @@ USBDEVFS_DISCONNECT = _ioc(_IOC_NONE, 22, 0)
 
 
 class UsbEndpoint:
-    def __init__(self, address, kind, max_packet):
+    def __init__(self, address: int, kind: str, max_packet: int) -> None:
         self.address = address  # bit 7 set for IN
         self.kind = kind  # "Bulk", "Interrupt", ...
         self.max_packet = max_packet
 
     @property
-    def is_in(self):
+    def is_in(self) -> bool:
         return bool(self.address & 0x80)
 
 
 class UsbInterface:
-    def __init__(self, number, cls, subclass, protocol, endpoints, extra):
+    def __init__(
+        self,
+        number: int,
+        cls: int,
+        subclass: int,
+        protocol: int,
+        endpoints: list[UsbEndpoint],
+        extra: list[bytes],
+    ) -> None:
         self.number = number
         self.cls = cls
         self.subclass = subclass
@@ -99,7 +108,7 @@ class UsbInterface:
         # e.g. the CCID functional descriptor (type 0x21).
         self.extra = extra
 
-    def endpoint(self, kind, is_in):
+    def endpoint(self, kind: str, is_in: bool) -> UsbEndpoint | None:
         for ep in self.endpoints:
             if ep.kind == kind and ep.is_in == is_in:
                 return ep
@@ -107,7 +116,7 @@ class UsbInterface:
 
 
 class UsbDevice:
-    def __init__(self, sysfs_path):
+    def __init__(self, sysfs_path: str) -> None:
         self.sysfs_path = sysfs_path
         self.vid = int(_read(sysfs_path, "idVendor") or "0", 16)
         self.pid = int(_read(sysfs_path, "idProduct") or "0", 16)
@@ -119,19 +128,19 @@ class UsbDevice:
         self.interfaces = _parse_interfaces(sysfs_path)
 
     @property
-    def node(self):
+    def node(self) -> str:
         return f"/dev/bus/usb/{int(self.busnum):03}/{int(self.devnum):03}"
 
     @property
-    def ident(self):
+    def ident(self) -> str:
         return f"{self.vid:04x}:{self.pid:04x}"
 
-    def describe(self):
+    def describe(self) -> str:
         name = " ".join(p for p in (self.manufacturer, self.product) if p)
         return f"{name or 'USB device'} ({self.ident})"
 
 
-def list_devices():
+def list_devices() -> list[UsbDevice]:
     devices = []
     for path in sorted(glob.glob("/sys/bus/usb/devices/*")):
         name = os.path.basename(path)
@@ -139,12 +148,12 @@ def list_devices():
             continue
         try:
             devices.append(UsbDevice(path))
-        except (OSError, ValueError):
+        except ValueError:
             continue
     return devices
 
 
-def _read(directory, name):
+def _read(directory: str, name: str) -> str:
     try:
         with open(os.path.join(directory, name)) as handle:
             return handle.read().strip()
@@ -152,7 +161,7 @@ def _read(directory, name):
         return ""
 
 
-def _parse_interfaces(sysfs_path):
+def _parse_interfaces(sysfs_path: str) -> list[UsbInterface]:
     """Interfaces of the active configuration, from the raw descriptors that
     sysfs exposes (device descriptor followed by the configuration)."""
     try:
@@ -161,7 +170,7 @@ def _parse_interfaces(sysfs_path):
     except OSError:
         return []
     interfaces = []
-    current = None
+    current: UsbInterface | None = None
     pos = 0
     while pos + 2 <= len(raw):
         length, dtype = raw[pos], raw[pos + 1]
@@ -192,18 +201,18 @@ def _parse_interfaces(sysfs_path):
 
 
 class UsbHandle:
-    def __init__(self, device):
+    def __init__(self, device: UsbDevice) -> None:
         self.device = device
-        self.fd = None
-        self.claimed = []
+        self.fd: int | None = None
+        self.claimed: list[int] = []
 
-    def open(self):
+    def open(self) -> None:
         try:
             self.fd = os.open(self.device.node, os.O_RDWR)
         except OSError as exc:
             raise UsbError(f"{self.device.node}: {exc.strerror}") from exc
 
-    def close(self):
+    def close(self) -> None:
         for number in self.claimed:
             with contextlib.suppress(OSError):
                 fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, struct.pack("I", number))
@@ -213,7 +222,7 @@ class UsbHandle:
                 os.close(self.fd)
             self.fd = None
 
-    def claim(self, number):
+    def claim(self, number: int) -> None:
         arg = struct.pack("I", number)
         try:
             fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, arg)
@@ -229,20 +238,22 @@ class UsbHandle:
                 raise UsbError(f"claim interface {int(number)}: {exc2.strerror}") from exc2
         self.claimed.append(number)
 
-    def clear_halt(self, endpoint):
+    def clear_halt(self, endpoint: int) -> None:
         with contextlib.suppress(OSError):
             fcntl.ioctl(self.fd, USBDEVFS_CLEAR_HALT, struct.pack("I", endpoint))
 
-    def bulk_write(self, endpoint, data, timeout_ms=1000):
+    def bulk_write(self, endpoint: int, data: bytes, timeout_ms: int = 1000) -> int:
         buf = ctypes.create_string_buffer(bytes(data), len(data))
         return self._bulk(endpoint, buf, len(data), timeout_ms)
 
-    def bulk_read(self, endpoint, size, timeout_ms=1000):
+    def bulk_read(self, endpoint: int, size: int, timeout_ms: int = 1000) -> bytes:
         buf = ctypes.create_string_buffer(size)
         count = self._bulk(endpoint, buf, size, timeout_ms)
         return buf.raw[:count]
 
-    def _bulk(self, endpoint, buf, size, timeout_ms):
+    def _bulk(
+        self, endpoint: int, buf: ctypes.Array[ctypes.c_char], size: int, timeout_ms: int
+    ) -> int:
         transfer = _BulkTransfer(endpoint, size, timeout_ms, ctypes.cast(buf, ctypes.c_void_p))
         try:
             return fcntl.ioctl(self.fd, USBDEVFS_BULK, transfer)
@@ -253,7 +264,15 @@ class UsbHandle:
                 self.clear_halt(endpoint)
             raise UsbError(f"endpoint 0x{endpoint:02x}: {exc.strerror}") from exc
 
-    def control(self, request_type, request, value, index, data_or_length, timeout_ms=1000):
+    def control(
+        self,
+        request_type: int,
+        request: int,
+        value: int,
+        index: int,
+        data_or_length: int | bytes,
+        timeout_ms: int = 1000,
+    ) -> bytes:
         if isinstance(data_or_length, int):
             buf = ctypes.create_string_buffer(data_or_length)
             length = data_or_length

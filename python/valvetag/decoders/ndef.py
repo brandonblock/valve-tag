@@ -1,8 +1,15 @@
 """NFC Forum NDEF: finding the NDEF message in a tag's memory and splitting
 it into records."""
 
+from __future__ import annotations
+
 from ..tag import (
-    KIND_MIFARE_CLASSIC, KIND_TYPE2, KIND_TYPE4, KIND_TYPE5, MIFARE_BLOCK,
+    KIND_MIFARE_CLASSIC,
+    KIND_TYPE2,
+    KIND_TYPE4,
+    KIND_TYPE5,
+    MIFARE_BLOCK,
+    Tag,
     mifare_sector_layout,
 )
 
@@ -11,12 +18,41 @@ TNF_MIME = 0x02
 TNF_ABSOLUTE_URI = 0x03
 
 URI_PREFIXES = [
-    "", "http://www.", "https://www.", "http://", "https://", "tel:",
-    "mailto:", "ftp://anonymous:anonymous@", "ftp://ftp.", "ftps://",
-    "sftp://", "smb://", "nfs://", "ftp://", "dav://", "news:", "telnet://",
-    "imap:", "rtsp://", "urn:", "pop:", "sip:", "sips:", "tftp:", "btspp://",
-    "btl2cap://", "btgoep://", "tcpobex://", "irdaobex://", "file://",
-    "urn:epc:id:", "urn:epc:tag:", "urn:epc:pat:", "urn:epc:raw:", "urn:epc:",
+    "",
+    "http://www.",
+    "https://www.",
+    "http://",
+    "https://",
+    "tel:",
+    "mailto:",
+    "ftp://anonymous:anonymous@",
+    "ftp://ftp.",
+    "ftps://",
+    "sftp://",
+    "smb://",
+    "nfs://",
+    "ftp://",
+    "dav://",
+    "news:",
+    "telnet://",
+    "imap:",
+    "rtsp://",
+    "urn:",
+    "pop:",
+    "sip:",
+    "sips:",
+    "tftp:",
+    "btspp://",
+    "btl2cap://",
+    "btgoep://",
+    "tcpobex://",
+    "irdaobex://",
+    "file://",
+    "urn:epc:id:",
+    "urn:epc:tag:",
+    "urn:epc:pat:",
+    "urn:epc:raw:",
+    "urn:epc:",
     "urn:nfc:",
 ]
 
@@ -24,36 +60,35 @@ URI_PREFIXES = [
 MAD_NDEF_AID = 0x03E1
 
 
-class NdefRecord(object):
-    def __init__(self, tnf, rtype, rid, payload):
+class NdefRecord:
+    def __init__(self, tnf: int, rtype: bytes, rid: bytes, payload: bytes) -> None:
         self.tnf = tnf
-        self.type = rtype            # bytes
+        self.type = rtype  # bytes
         self.id = rid
         self.payload = payload
 
     @property
-    def mime(self):
+    def mime(self) -> str:
         if self.tnf == TNF_MIME:
             return self.type.decode("ascii", "replace").lower()
         return ""
 
-    def is_text(self):
+    def is_text(self) -> bool:
         return self.tnf == TNF_WELL_KNOWN and self.type == b"T"
 
-    def is_uri(self):
-        return ((self.tnf == TNF_WELL_KNOWN and self.type == b"U")
-                or self.tnf == TNF_ABSOLUTE_URI)
+    def is_uri(self) -> bool:
+        return (self.tnf == TNF_WELL_KNOWN and self.type == b"U") or self.tnf == TNF_ABSOLUTE_URI
 
-    def text(self):
+    def text(self) -> str:
         """Text record content, or the payload as UTF-8 for other records."""
         if self.is_text() and self.payload:
             status = self.payload[0]
             lang_len = status & 0x3F
             encoding = "utf-16" if status & 0x80 else "utf-8"
-            return self.payload[1 + lang_len:].decode(encoding, "replace")
+            return self.payload[1 + lang_len :].decode(encoding, "replace")
         return self.payload.decode("utf-8", "replace")
 
-    def uri(self):
+    def uri(self) -> str:
         if self.tnf == TNF_ABSOLUTE_URI:
             return self.type.decode("utf-8", "replace")
         if not self.payload:
@@ -62,11 +97,11 @@ class NdefRecord(object):
         prefix = URI_PREFIXES[code] if code < len(URI_PREFIXES) else ""
         return prefix + self.payload[1:].decode("utf-8", "replace")
 
-    def __repr__(self):
-        return "NdefRecord(tnf=%d, type=%r, %d bytes)" % (self.tnf, self.type, len(self.payload))
+    def __repr__(self) -> str:
+        return f"NdefRecord(tnf={self.tnf}, type={self.type!r}, {len(self.payload)} bytes)"
 
 
-def parse_records(message):
+def parse_records(message: bytes) -> list[NdefRecord]:
     """Records of an NDEF message; chunked records are joined."""
     records = []
     pos = 0
@@ -87,7 +122,7 @@ def parse_records(message):
         else:
             if pos + 4 > len(message):
                 break
-            payload_len = int.from_bytes(message[pos:pos + 4], "big")
+            payload_len = int.from_bytes(message[pos : pos + 4], "big")
             pos += 4
         id_len = 0
         if has_id:
@@ -96,12 +131,12 @@ def parse_records(message):
         end = pos + type_len + id_len + payload_len
         if end > len(message):
             break
-        rtype = message[pos:pos + type_len]
-        rid = message[pos + type_len:pos + type_len + id_len]
-        payload = message[pos + type_len + id_len:end]
+        rtype = message[pos : pos + type_len]
+        rid = message[pos + type_len : pos + type_len + id_len]
+        payload = message[pos + type_len + id_len : end]
         pos = end
         if chunk is not None:
-            chunk.payload += payload       # continuation chunk (TNF 0x06)
+            chunk.payload += payload  # continuation chunk (TNF 0x06)
             if not chunked:
                 records.append(chunk)
                 chunk = None
@@ -114,16 +149,16 @@ def parse_records(message):
     return records
 
 
-def find_tlv_message(data, start=0):
+def find_tlv_message(data: bytes | bytearray, start: int = 0) -> bytes | None:
     """Value of the first NDEF TLV (type 0x03) in a TLV area, or None."""
     pos = start
     data = bytes(data)
     while pos < len(data):
         tlv = data[pos]
-        if tlv == 0x00:                # NULL TLV: no length
+        if tlv == 0x00:  # NULL TLV: no length
             pos += 1
             continue
-        if tlv == 0xFE:                # terminator
+        if tlv == 0xFE:  # terminator
             return None
         if pos + 1 >= len(data):
             return None
@@ -132,15 +167,15 @@ def find_tlv_message(data, start=0):
         if length == 0xFF:
             if pos + 2 > len(data):
                 return None
-            length = int.from_bytes(data[pos:pos + 2], "big")
+            length = int.from_bytes(data[pos : pos + 2], "big")
             pos += 2
         if tlv == 0x03:
-            return data[pos:pos + length]
+            return data[pos : pos + length]
         pos += length
     return None
 
 
-def tag_message(tag):
+def tag_message(tag: Tag) -> bytes | None:
     """The NDEF message of a tag, or None."""
     if tag.kind == KIND_TYPE4:
         return tag.ndef
@@ -161,31 +196,31 @@ def tag_message(tag):
     return None
 
 
-def _mifare_message(tag):
+def _mifare_message(tag: Tag) -> bytes | None:
     """NDEF on MIFARE Classic: the MAD in sector 0 lists which sectors hold
     NDEF (AID 0x03E1); their data blocks form one TLV area."""
     if 0 not in tag.sectors_read:
         return None
-    mad = tag.memory[MIFARE_BLOCK:MIFARE_BLOCK * 3]
+    mad = tag.memory[MIFARE_BLOCK : MIFARE_BLOCK * 3]
     layout = mifare_sector_layout(len(tag.memory))
     area = bytearray()
     for sector in range(1, min(16, len(layout))):
-        aid = int.from_bytes(mad[2 + (sector - 1) * 2:4 + (sector - 1) * 2], "little")
+        aid = int.from_bytes(mad[2 + (sector - 1) * 2 : 4 + (sector - 1) * 2], "little")
         if aid != MAD_NDEF_AID:
             if area:
-                break          # NDEF sectors are contiguous
+                break  # NDEF sectors are contiguous
             continue
         if sector not in tag.sectors_read:
             break
         first, count = layout[sector]
         start = first * MIFARE_BLOCK
-        area += tag.memory[start:start + (count - 1) * MIFARE_BLOCK]
+        area += tag.memory[start : start + (count - 1) * MIFARE_BLOCK]
     if not area:
         return None
     return find_tlv_message(area)
 
 
-def text_message(text, lang=b"en"):
+def text_message(text: str, lang: bytes = b"en") -> bytes:
     """An NDEF message with one text record."""
     payload = bytes([len(lang)]) + lang + text.encode("utf-8")
     if len(payload) < 256:
@@ -193,7 +228,7 @@ def text_message(text, lang=b"en"):
     return bytes([0xC1, 0x01]) + len(payload).to_bytes(4, "big") + b"T" + payload
 
 
-def type2_image(message, uid, pages=135):
+def type2_image(message: bytes, uid: bytes, pages: int = 135) -> bytes:
     """NTAG215-style memory holding message, for simulated scans."""
     memory = bytearray(pages * 4)
     memory[0:3] = uid[:3]
@@ -202,10 +237,10 @@ def type2_image(message, uid, pages=135):
         area = bytes([0x03, len(message)]) + message + bytes([0xFE])
     else:
         area = bytes([0x03, 0xFF]) + len(message).to_bytes(2, "big") + message + bytes([0xFE])
-    memory[16:16 + len(area)] = area[:len(memory) - 16]
+    memory[16 : 16 + len(area)] = area[: len(memory) - 16]
     return bytes(memory)
 
 
-def tag_records(tag):
+def tag_records(tag: Tag) -> list[NdefRecord]:
     message = tag_message(tag)
     return parse_records(message) if message else []

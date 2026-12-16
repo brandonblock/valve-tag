@@ -39,6 +39,16 @@ host: 0.0.0.0
 [machine]
 """
 
+# Everything install.sh lays down as a link or rendered entry, wiped to
+# simulate losing an install the way a firmware update or manual cleanup does.
+INSTALLED_LINKS = (
+    "printer_data/config/valvetag.cfg",
+    "printer_data/config/qidi_user.cfg",
+    "printer_data/config/valvetag.conf",
+    "vo-klipper/klippy/extras/valvetag.py",
+    "systemd/valvetag-qidi-reconcile.service",
+)
+
 
 class Sandbox:
     """A $HOME with a Qidi-shaped tree: both Klipper trees, printer_data,
@@ -104,6 +114,10 @@ class Sandbox:
         with open(self.dir + "/" + path) as handle:
             return handle.read()
 
+    def wipe(self, *links):
+        for link in links or INSTALLED_LINKS:
+            os.remove(self.dir + "/" + link)
+
 
 class QidiInstallTest(unittest.TestCase):
     def setUp(self):
@@ -167,14 +181,7 @@ class QidiInstallTest(unittest.TestCase):
         self.box.run("install.sh")
         with open(self.box.dir + "/printer_data/config/moonraker.conf", "w") as handle:
             handle.write(FACTORY_MOONRAKER)
-        for link in (
-            "printer_data/config/valvetag.cfg",
-            "printer_data/config/qidi_user.cfg",
-            "printer_data/config/valvetag.conf",
-            "vo-klipper/klippy/extras/valvetag.py",
-            "systemd/valvetag-qidi-reconcile.service",
-        ):
-            os.remove(self.box.dir + "/" + link)
+        self.box.wipe()
         done = self.box.run("reconcile.sh")
         self.assertEqual(done.returncode, 0, done.stderr)
         mconf = self.box.read("printer_data/config/moonraker.conf")
@@ -205,13 +212,12 @@ class QidiInstallTest(unittest.TestCase):
         self.box.run("install.sh")
         with open(self.box.dir + "/printer_data/config/printer.cfg", "w") as handle:
             handle.write(FACTORY_CFG)  # a firmware update restores its own printer.cfg
-        for link in (
+        self.box.wipe(
             "printer_data/config/valvetag.cfg",
             "printer_data/config/qidi_user.cfg",
             "vo-klipper/klippy/extras/valvetag.py",
             "systemd/valvetag-qidi-reconcile.service",
-        ):
-            os.remove(self.box.dir + "/" + link)
+        )
         done = self.box.run("reconcile.sh")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(os.path.islink(self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"))

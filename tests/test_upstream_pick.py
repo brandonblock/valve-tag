@@ -124,25 +124,42 @@ class FixtureTest(unittest.TestCase):
         )
         by_path = {v.upstream_path: v for v in verdicts}
         self.assertEqual(by_path["python/lanetag/widget.py"].action, "apply")
-        self.assertIn("diverged", by_path["python/lanetag/widget.py"].note)
+        # The fork's copy differs from upstream only by the rename map's
+        # text substitutions — no annotations anywhere — so the divergence
+        # is semantic-free and the note must say so.
+        self.assertIn("annotations-only", by_path["python/lanetag/widget.py"].note)
         self.assertEqual(by_path["python/lanetag/widget_helper.py"].action, "new-review")
         self.assertEqual(by_path["python/lanetag/qr.py"].action, "skip-dropped")
 
-    def test_pick_dry_run_writes_the_mapped_patch(self):
-        def gate() -> tuple[int, str]:
-            return 0, "unused"
+    def test_classify_flags_semantic_divergence(self):
+        # A fork-side edit that changes semantics (not just names/hints)
+        # must surface as semantic divergence, not annotations-only.
+        widget = self.dir / "ours" / "python/valvetag/widget.py"
+        widget.write_text(map_text(BASE_WIDGET) + 'EXTRA = "fork-side"\n')
+        run(self.ours, "add", "-A")
+        run(
+            self.ours,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fork-side semantic change",
+        )
+        verdicts = classify(self.ours, self.commit, ["python/lanetag/widget.py"])
+        self.assertIn("semantic divergence", verdicts[0].note)
 
-        self.assertFalse(pick(self.ours, self.commit, apply=False, gate=gate))
+    def test_pick_dry_run_writes_the_mapped_patch(self):
+        self.assertFalse(pick(self.ours, self.commit, apply=False, gate=lambda: (0, "unused")))
         patch = (self.dir / "ours" / "out" / f"upstream-pick-{self.commit[:12]}.patch").read_text()
         self.assertIn("python/valvetag/widget.py", patch)
         self.assertIn("VALUE = 2", patch)
         self.assertNotIn("python/lanetag/", patch)
 
     def test_pick_apply_commits_only_on_a_green_gate(self):
-        def gate() -> tuple[int, str]:
-            return 0, "green"
-
-        self.assertTrue(pick(self.ours, self.commit, apply=True, gate=gate))
+        self.assertTrue(pick(self.ours, self.commit, apply=True, gate=lambda: (0, "green")))
         widget = (self.dir / "ours" / "python/valvetag/widget.py").read_text()
         self.assertIn("VALUE = 2", widget)
         message = run(self.ours, "log", "-1", "--format=%B")
@@ -155,11 +172,39 @@ class FixtureTest(unittest.TestCase):
         # whole patch, and the new helper lands under the mapped path.
         self.assertTrue((self.dir / "ours" / "python/valvetag/widget_helper.py").exists())
 
-    def test_pick_red_gate_leaves_changes_uncommitted(self):
-        def gate() -> tuple[int, str]:
-            return 1, "boom"
+    def test_pick_partial_apply_leaves_rej_files_out_of_the_commit(self):
+        # A fork-side semantic change on the line the incoming hunk rewrites
+        # makes the widget hunk fail; the helper addition still applies.
+        # --reject lands the applicable hunk and leaves the failed one as a
+        # .rej for hand porting, and the commit must not sweep the .rej (or
+        # out/) in. A fork-side edit outside the hunk would leave the hunk
+        # applying cleanly, with nothing to reject.
+        widget = self.dir / "ours" / "python/valvetag/widget.py"
+        widget.write_text(
+            map_text(BASE_WIDGET).replace("VALUE = 1", "VALUE = 10") + 'EXTRA = "fork-side"\n'
+        )
+        run(self.ours, "add", "-A")
+        run(
+            self.ours,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "fork-side semantic change",
+        )
+        self.assertTrue(pick(self.ours, self.commit, apply=True, gate=lambda: (0, "green")))
+        rej = list((self.dir / "ours").rglob("*.rej"))
+        self.assertTrue(rej, "expected a .rej file for the failed hunk")
+        self.assertIn('EXTRA = "fork-side"', widget.read_text())
+        committed = run(self.ours, "show", "--stat", "--format=", "HEAD")
+        self.assertNotIn(".rej", committed)
+        self.assertNotIn("out/", committed)
 
-        self.assertFalse(pick(self.ours, self.commit, apply=True, gate=gate))
+    def test_pick_red_gate_leaves_changes_uncommitted(self):
+        self.assertFalse(pick(self.ours, self.commit, apply=True, gate=lambda: (1, "boom")))
         widget = (self.dir / "ours" / "python/valvetag/widget.py").read_text()
         self.assertIn("VALUE = 2", widget)
         self.assertEqual(len(run(self.ours, "log", "--oneline").splitlines()), 1)

@@ -5,10 +5,14 @@ on its feat/tag-write branch), so a tag written by either reads the same.
 SpoolData describes the spool; plan() turns it into the bytes for one tag
 and write_tag() puts them on the card a reader has selected."""
 
-import json
-import struct
+from __future__ import annotations
 
-from .tag import KIND_MIFARE_CLASSIC, KIND_TYPE2, KIND_TYPE4, KIND_TYPE5, normalize_color
+import struct
+from collections.abc import Sequence
+from typing import Any
+
+from .readers.base import CardSession
+from .tag import KIND_MIFARE_CLASSIC, KIND_TYPE2, KIND_TYPE4, KIND_TYPE5, Tag, normalize_color
 
 OPENSPOOL_MIME = b"application/json"
 OPENPRINTTAG_MIME = b"application/vnd.openprinttag"
@@ -21,7 +25,7 @@ FORMATS = (FORMAT_AUTO, FORMAT_OPENSPOOL, FORMAT_OPENPRINTTAG)
 # Formats a tag may hold and still be overwritten.
 OVERWRITABLE = ("OpenSpool", "OpenPrintTag", "Spoolman")
 
-MAX_CC4_MEMORY = 2040        # an ISO 15693 CC of 4 bytes counts memory in 8 byte units
+MAX_CC4_MEMORY = 2040  # an ISO 15693 CC of 4 bytes counts memory in 8 byte units
 
 
 class WriteRefused(Exception):
@@ -32,18 +36,31 @@ class WriteFailed(Exception):
     """Writing started and did not finish."""
 
 
-class SpoolData(object):
+class SpoolData:
     """A spool as Spoolman describes it (LaneTag's SpoolData)."""
 
-    def __init__(self, spool_id=0, material="", brand="", name="", color=None, alpha=None,
-                 diameter=0., density=0., weight=0, used_weight=0, spool_weight=0,
-                 nozzle_temp=0, bed_temp=0):
+    def __init__(
+        self,
+        spool_id: int = 0,
+        material: str = "",
+        brand: str = "",
+        name: str = "",
+        color: str | None = None,
+        alpha: int | None = None,
+        diameter: float = 0.0,
+        density: float = 0.0,
+        weight: int | float = 0,
+        used_weight: int | float = 0,
+        spool_weight: int | float = 0,
+        nozzle_temp: int = 0,
+        bed_temp: int = 0,
+    ) -> None:
         self.spool_id = int(spool_id or 0)
         self.material = material or ""
         self.brand = brand or ""
         self.name = name or ""
-        self.color = normalize_color(color) if color else None    # "RRGGBB"
-        self.alpha = alpha                                          # 0-255 or None
+        self.color = normalize_color(color) if color else None  # "RRGGBB"
+        self.alpha = alpha  # 0-255 or None
         self.diameter = float(diameter or 0)
         self.density = float(density or 0)
         self.weight = int(weight or 0)
@@ -53,7 +70,7 @@ class SpoolData(object):
         self.bed_temp = int(bed_temp or 0)
 
     @classmethod
-    def from_spoolman(cls, spool):
+    def from_spoolman(cls, spool: dict[str, Any]) -> SpoolData:
         """From a Spoolman spool object (GET /api/v1/spool/<id>)."""
         filament = spool.get("filament") or {}
         vendor = filament.get("vendor") or {}
@@ -61,7 +78,10 @@ class SpoolData(object):
         color = raw[:6] if len(raw) >= 6 else None
         if not color:
             multi = str(filament.get("multi_color_hexes") or "").split(",")
-            color = next((c.strip().lstrip("#")[:6] for c in multi if len(c.strip().lstrip("#")) >= 6), None)
+            color = next(
+                (c.strip().lstrip("#")[:6] for c in multi if len(c.strip().lstrip("#")) >= 6),
+                None,
+            )
         alpha = None
         if len(raw) == 8:
             try:
@@ -73,7 +93,8 @@ class SpoolData(object):
             material=filament.get("material") or "",
             brand=vendor.get("name") or "",
             name=filament.get("name") or "",
-            color=color, alpha=alpha,
+            color=color,
+            alpha=alpha,
             diameter=filament.get("diameter") or 0,
             density=filament.get("density") or 0,
             weight=spool.get("initial_weight") or filament.get("weight") or 0,
@@ -83,23 +104,24 @@ class SpoolData(object):
             bed_temp=filament.get("settings_bed_temp") or 0,
         )
 
-    def title(self):
+    def title(self) -> str:
         words = [w for w in (self.brand, self.material, self.name) if w]
         text = " ".join(words) or "Filament"
-        return ("#%d %s" % (self.spool_id, text)) if self.spool_id else text
+        return f"#{self.spool_id} {text}" if self.spool_id else text
 
 
 # NDEF -----------------------------------------------------------------------
 
-def record_header(type_len, payload_len):
+
+def record_header(type_len: int, payload_len: int) -> int:
     return 2 + (1 if payload_len < 256 else 4) + type_len
 
 
-def tlv_size(message_len):
+def tlv_size(message_len: int) -> int:
     return (2 if message_len < 0xFF else 4) + message_len
 
 
-def ndef_mime_message(mime, payload):
+def ndef_mime_message(mime: bytes, payload: bytes) -> bytes:
     payload = bytes(payload)
     short = len(payload) < 256
     out = bytearray([0xC0 | (0x10 if short else 0x00) | 0x02, len(mime)])
@@ -108,7 +130,7 @@ def ndef_mime_message(mime, payload):
     return bytes(out)
 
 
-def tlv_area(message, capacity):
+def tlv_area(message: bytes, capacity: int) -> bytes:
     out = bytearray([0x03])
     if len(message) < 0xFF:
         out.append(len(message))
@@ -122,26 +144,29 @@ def tlv_area(message, capacity):
 
 # OpenSpool --------------------------------------------------------------------
 
-def _json_string(text):
+
+def _json_string(text: str) -> str:
     out = ['"']
     for ch in text:
         if ch in '"\\':
             out.append("\\" + ch)
         elif ord(ch) < 0x20:
-            out.append("\\u%04x" % ord(ch))
+            out.append(f"\\u{ord(ch):04x}")
         else:
             out.append(ch)
     out.append('"')
     return "".join(out)
 
 
-def _number(value):
-    text = "%.2f" % value
+def _number(value: float) -> str:
+    text = f"{value:.2f}"
     text = text.rstrip("0")
     return text.rstrip(".")
 
 
-def _openspool_fitting(spool, capacity, numeric_temps):
+def _openspool_fitting(
+    spool: SpoolData, capacity: int, numeric_temps: bool
+) -> tuple[bytes | None, list[str]]:
     temp = (lambda t: str(t)) if numeric_temps else (lambda t: _json_string(str(t)))
     material = (spool.material or "PLA").upper()
     fields = [
@@ -152,24 +177,28 @@ def _openspool_fitting(spool, capacity, numeric_temps):
         ("brand", _json_string(spool.brand or "Generic"), False),
     ]
     if spool.nozzle_temp > 0:
-        fields += [("min_temp", temp(spool.nozzle_temp), False),
-                   ("max_temp", temp(spool.nozzle_temp), False)]
+        fields += [
+            ("min_temp", temp(spool.nozzle_temp), False),
+            ("max_temp", temp(spool.nozzle_temp), False),
+        ]
     # Optional, the most useful first; dropped from the end. The spool ID
     # goes last: an NTAG213 often has no room for it next to the rest.
     if spool.spool_id > 0:
         fields.append(("spool_id", str(spool.spool_id), True))
     if spool.bed_temp > 0:
-        fields += [("bed_max_temp", temp(spool.bed_temp), True),
-                   ("bed_min_temp", temp(spool.bed_temp), True)]
+        fields += [
+            ("bed_max_temp", temp(spool.bed_temp), True),
+            ("bed_min_temp", temp(spool.bed_temp), True),
+        ]
     if spool.alpha is not None and 0 <= spool.alpha < 255:
-        fields.append(("alpha", _json_string("%02X" % spool.alpha), True))
+        fields.append(("alpha", _json_string(f"{spool.alpha:02X}"), True))
     if spool.diameter > 0:
         fields.append(("diameter", _number(spool.diameter), True))
     if spool.weight > 0:
         fields.append(("weight", str(spool.weight), True))
     skipped = []
     while True:
-        text = "{" + ",".join('"%s":%s' % (k, v) for k, v, _ in fields) + "}"
+        text = "{" + ",".join(f'"{k}":{v}' for k, v, _ in fields) + "}"
         data = text.encode("utf-8")
         message = record_header(len(OPENSPOOL_MIME), len(data)) + len(data)
         if not capacity or tlv_size(message) <= capacity:
@@ -180,14 +209,15 @@ def _openspool_fitting(spool, capacity, numeric_temps):
         fields.pop()
 
 
-def openspool_json(spool, capacity):
+def openspool_json(spool: SpoolData, capacity: int) -> tuple[bytes | None, list[str]]:
     """(JSON bytes, names of the fields left out), or (None, ...) when even
     the required fields do not fit capacity bytes of TLV area."""
     data, skipped = _openspool_fitting(spool, capacity, False)
     if data is None or "spool_id" in skipped:
         numeric, numeric_skipped = _openspool_fitting(spool, capacity, True)
-        if numeric is not None and (data is None or len(", ".join(numeric_skipped))
-                                    < len(", ".join(skipped))):
+        if numeric is not None and (
+            data is None or len(", ".join(numeric_skipped)) < len(", ".join(skipped))
+        ):
             data, skipped = numeric, numeric_skipped
     return data, skipped
 
@@ -195,17 +225,55 @@ def openspool_json(spool, capacity):
 # OpenPrintTag (CBOR) -----------------------------------------------------------
 
 MATERIAL_TYPES = (
-    "PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PCTG", "PP", "PA6", "PA11",
-    "PA12", "PA66", "CPE", "TPE", "HIPS", "PHA", "PET", "PEI", "PBT", "PVB",
-    "PVA", "PEKK", "PEEK", "BVOH", "TPC", "PPS", "PPSU", "PVC", "PEBA",
-    "PVDF", "PPA", "PCL", "PES", "PMMA", "POM", "PPE", "PS", "PSU", "TPI",
-    "SBS", "OBC", "EVA", "PA612",
+    "PLA",
+    "PETG",
+    "TPU",
+    "ABS",
+    "ASA",
+    "PC",
+    "PCTG",
+    "PP",
+    "PA6",
+    "PA11",
+    "PA12",
+    "PA66",
+    "CPE",
+    "TPE",
+    "HIPS",
+    "PHA",
+    "PET",
+    "PEI",
+    "PBT",
+    "PVB",
+    "PVA",
+    "PEKK",
+    "PEEK",
+    "BVOH",
+    "TPC",
+    "PPS",
+    "PPSU",
+    "PVC",
+    "PEBA",
+    "PVDF",
+    "PPA",
+    "PCL",
+    "PES",
+    "PMMA",
+    "POM",
+    "PPE",
+    "PS",
+    "PSU",
+    "TPI",
+    "SBS",
+    "OBC",
+    "EVA",
+    "PA612",
 )
 AUX_SIZE = 32
 AUX_SPOOL_ID = 65400
 
 
-def _cbor_head(major, value):
+def _cbor_head(major: int, value: int) -> bytes:
     major <<= 5
     if value < 24:
         return bytes([major | value])
@@ -218,9 +286,9 @@ def _cbor_head(major, value):
     return bytes([major | 27]) + struct.pack(">Q", value)
 
 
-def _cbor(value):
+def _cbor(value: int | float | bytes | str) -> bytes:
     if isinstance(value, float):
-        return b"\xFA" + struct.pack(">f", value)
+        return b"\xfa" + struct.pack(">f", value)
     if isinstance(value, int):
         return _cbor_head(0, value)
     if isinstance(value, (bytes, bytearray)):
@@ -229,21 +297,21 @@ def _cbor(value):
     return _cbor_head(3, len(data)) + data
 
 
-def _cbor_map(pairs):
+def _cbor_map(pairs: Sequence[tuple[int, int | float | bytes | str]]) -> bytes:
     out = bytearray(_cbor_head(5, len(pairs)))
     for key, value in pairs:
         out += _cbor(key) + _cbor(value)
     return bytes(out)
 
 
-def _clip(text, limit):
+def _clip(text: str, limit: int) -> str:
     data = text.encode("utf-8")
     if len(data) <= limit:
         return text
     return data[:limit].decode("utf-8", "ignore")
 
 
-def _main_section(spool):
+def _main_section(spool: SpoolData) -> bytes:
     material = spool.material.upper()
     abbreviation = ""
     if material in MATERIAL_TYPES:
@@ -258,7 +326,7 @@ def _main_section(spool):
         mtype = MATERIAL_TYPES.index(base) if base in MATERIAL_TYPES else -1
         if material:
             abbreviation = _clip(material, 7)
-    pairs = [(8, 0)]                                 # FFF
+    pairs: list[tuple[int, int | float | bytes | str]] = [(8, 0)]  # FFF
     if mtype >= 0:
         pairs.append((9, mtype))
     if abbreviation:
@@ -287,8 +355,8 @@ def _main_section(spool):
     return _cbor_map(pairs)
 
 
-def _aux_section(spool):
-    pairs = []
+def _aux_section(spool: SpoolData) -> bytes:
+    pairs: list[tuple[int, int | float | bytes | str]] = []
     if spool.used_weight > 0:
         pairs.append((0, spool.used_weight))
     if spool.spool_id > 0:
@@ -296,7 +364,9 @@ def _aux_section(spool):
     return _cbor_map(pairs)
 
 
-def openprinttag_payload(spool, capacity, area_start, block_size):
+def openprinttag_payload(
+    spool: SpoolData, capacity: int, area_start: int, block_size: int
+) -> bytes | None:
     """The record payload (meta, main, aux), filling the TLV area as the
     spec recommends, with aux on a block boundary; None when it does not fit."""
     mime_len = len(OPENPRINTTAG_MIME)
@@ -318,15 +388,16 @@ def openprinttag_payload(spool, capacity, area_start, block_size):
     if len(meta) + len(main) > aux_at:
         return None
     payload = bytearray(payload_len)
-    payload[:len(meta)] = meta
-    payload[len(meta):len(meta) + len(main)] = main
-    payload[aux_at:aux_at + len(aux)] = aux
+    payload[: len(meta)] = meta
+    payload[len(meta) : len(meta) + len(main)] = main
+    payload[aux_at : aux_at + len(aux)] = aux
     return bytes(payload)
 
 
 # Tags ----------------------------------------------------------------------------
 
-def refusal(tag, decoded_format):
+
+def refusal(tag: Tag, decoded_format: str | None) -> str | None:
     """Why this tag must not be overwritten, or None. decoded_format is the
     format a decoder found on it (None for blank or unknown data)."""
     if tag.kind == KIND_MIFARE_CLASSIC:
@@ -336,24 +407,26 @@ def refusal(tag, decoded_format):
     if tag.kind not in (KIND_TYPE2, KIND_TYPE5):
         return "This kind of tag cannot be written"
     if decoded_format and decoded_format not in OVERWRITABLE:
-        return ("This tag holds %s data; only blank, OpenSpool, OpenPrintTag and Spoolman"
-                " tags are overwritten" % decoded_format)
+        return (
+            f"This tag holds {decoded_format} data; only blank, OpenSpool, OpenPrintTag and"
+            " Spoolman tags are overwritten"
+        )
     return None
 
 
-class Plan(object):
+class Plan:
     """What to write: data from unit `first` on (a unit is a page or a block
     of unit_size bytes), and what it is."""
 
-    def __init__(self, first, data, unit_size, written, note):
+    def __init__(self, first: int, data: bytes, unit_size: int, written: str, note: str) -> None:
         self.first = first
         self.data = data
         self.unit_size = unit_size
-        self.written = written       # "OpenSpool" / "OpenPrintTag"
-        self.note = note             # fields left out, or ""
+        self.written = written  # "OpenSpool" / "OpenPrintTag"
+        self.note = note  # fields left out, or ""
 
 
-def plan(tag, spool, fmt=FORMAT_AUTO):
+def plan(tag: Tag, spool: SpoolData, fmt: str = FORMAT_AUTO) -> Plan:
     """A Plan for this tag, or raise WriteRefused."""
     if tag.kind == KIND_TYPE2:
         return _plan_type2(tag, spool, fmt)
@@ -362,24 +435,30 @@ def plan(tag, spool, fmt=FORMAT_AUTO):
     raise WriteRefused("This kind of tag cannot be written")
 
 
-def _plan_type2(tag, spool, fmt):
+def _plan_type2(tag: Tag, spool: SpoolData, fmt: str) -> Plan:
     m = tag.memory
     if len(m) < 16 or m[12] != 0xE1:
         raise WriteRefused(
-            "This tag is not NDEF formatted (its capability container, page 3, starts %02X);"
-            " format it with a phone app such as NFC Tools first" % (m[12] if len(m) > 12 else 0))
+            "This tag is not NDEF formatted (its capability container, page 3, starts"
+            f" {m[12] if len(m) > 12 else 0:02X}); format it with a phone app such as NFC Tools"
+            " first"
+        )
     if m[15] & 0x0F:
-        raise WriteRefused("This tag is read-only (capability container access byte %02X)" % m[15])
+        raise WriteRefused(f"This tag is read-only (capability container access byte {m[15]:02X})")
     if m[10] or m[11]:
-        raise WriteRefused("This tag has lock bits set (lock bytes %02X %02X)" % (m[10], m[11]))
+        raise WriteRefused(f"This tag has lock bits set (lock bytes {m[10]:02X} {m[11]:02X})")
     if fmt == FORMAT_OPENPRINTTAG:
-        raise WriteRefused("OpenPrintTag is for ISO 15693 tags (ICODE SLIX2); this is an NTAG."
-                           " Use OpenSpool for it")
+        raise WriteRefused(
+            "OpenPrintTag is for ISO 15693 tags (ICODE SLIX2); this is an NTAG. Use OpenSpool"
+            " for it"
+        )
     capacity = m[14] * 8
     data, skipped = openspool_json(spool, capacity)
     if data is None:
-        raise WriteRefused("%s does not fit this tag's %d bytes, even without the optional"
-                           " fields; use an NTAG215 or NTAG216" % (spool.title(), capacity))
+        raise WriteRefused(
+            f"{spool.title()} does not fit this tag's {capacity} bytes, even without the"
+            " optional fields; use an NTAG215 or NTAG216"
+        )
     area = tlv_area(ndef_mime_message(OPENSPOOL_MIME, data), capacity)
     return Plan(4, area, 4, "OpenSpool", ", ".join(skipped))
 
@@ -388,17 +467,19 @@ def _type5_cc(memory):
     return bytes([0xE1, 0x40, memory // 8, 0x01])
 
 
-def _plan_type5(tag, spool, fmt):
+def _plan_type5(tag: Tag, spool: SpoolData, fmt: str) -> Plan:
     m = tag.memory
     block = tag.block_size or 4
     if len(m) < 8 or block not in (4, 8):
-        raise WriteRefused("This ISO 15693 tag's memory could not be read (%d bytes, block"
-                           " size %d)" % (len(m), block))
+        raise WriteRefused(
+            f"This ISO 15693 tag's memory could not be read ({len(m)} bytes, block size {block})"
+        )
     has_cc = m[0] in (0xE1, 0xE2)
     if has_cc:
         if m[1] & 0x03:
-            raise WriteRefused("This tag is read-only (capability container %02X %02X)"
-                               % (m[0], m[1]))
+            raise WriteRefused(
+                f"This tag is read-only (capability container {m[0]:02X} {m[1]:02X})"
+            )
         cc_len = 4 if m[2] else 8
         memory = m[2] * 8 if m[2] else ((m[6] << 8) | m[7]) * 8
         memory = min(memory, len(m))
@@ -408,20 +489,21 @@ def _plan_type5(tag, spool, fmt):
         cc_len = 4
         image = bytearray(_type5_cc(memory))
     if memory <= cc_len + 16:
-        raise WriteRefused("This tag is too small (%d bytes)" % memory)
+        raise WriteRefused(f"This tag is too small ({memory} bytes)")
     capacity = memory - cc_len
     skipped = []
     if fmt != FORMAT_OPENSPOOL:
         payload = openprinttag_payload(spool, capacity, cc_len, block)
         if payload is None:
-            raise WriteRefused("%s does not fit this tag's %d bytes as OpenPrintTag"
-                               % (spool.title(), capacity))
+            raise WriteRefused(
+                f"{spool.title()} does not fit this tag's {capacity} bytes as OpenPrintTag"
+            )
         message = ndef_mime_message(OPENPRINTTAG_MIME, payload)
         written = "OpenPrintTag"
     else:
         data, skipped = openspool_json(spool, capacity)
         if data is None:
-            raise WriteRefused("%s does not fit this tag's %d bytes" % (spool.title(), capacity))
+            raise WriteRefused(f"{spool.title()} does not fit this tag's {capacity} bytes")
         message = ndef_mime_message(OPENSPOOL_MIME, data)
         written = "OpenSpool"
     area = tlv_area(message, capacity)
@@ -434,14 +516,14 @@ def _plan_type5(tag, spool, fmt):
     return Plan(first, bytes(image), block, written, ", ".join(skipped))
 
 
-def write_tag(session, tag, p):
+def write_tag(session: CardSession, tag: Tag, p: Plan) -> int:
     """Write a Plan to the selected card; raise WriteFailed. The first unit
     (the NDEF TLV's start) goes last, so a tag pulled away half way keeps
     reading as empty rather than as a cut-off message."""
     data = bytes(p.data)
     pad = (-len(data)) % p.unit_size
     data += b"\x00" * pad
-    units = [data[i:i + p.unit_size] for i in range(0, len(data), p.unit_size)]
+    units = [data[i : i + p.unit_size] for i in range(0, len(data), p.unit_size)]
     order = list(range(1, len(units))) + [0]
     write = session.type2_write if tag.kind == KIND_TYPE2 else session.iso15693_write
     for index in order:
@@ -455,5 +537,5 @@ def write_tag(session, tag, p):
             if tag.kind == KIND_TYPE2 and not session.reselect():
                 raise WriteFailed("the tag left the reader")
         if not ok:
-            raise WriteFailed("the tag did not accept unit %d" % (p.first + index))
+            raise WriteFailed(f"the tag did not accept unit {p.first + index}")
     return len(data)

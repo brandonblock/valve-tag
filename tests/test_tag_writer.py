@@ -1,59 +1,84 @@
+# The card is a double and the tests assert decode()'s successful shape: the
+# None-states are the test's failure paths, not real values.
+# pyright: reportOptionalMemberAccess=false, reportOptionalSubscript=false, reportArgumentType=false
+
+from __future__ import annotations
+
 import unittest
+from typing import Any
 
 from helpers import text_record, type2_tag
-
+from test_plugin import CommandError, FakeGcmd, FakeGcode, make_plugin
 from valvetag import decoders, tag_writer
+from valvetag.klipper_plugin import ValvetagKlipper
 from valvetag.tag import Tag
+from valvetag.tag_writer import Plan, SpoolData
 
-from test_plugin import FakeGcmd, make_plugin
-
-SPOOLMAN_SPOOL = {
-    "id": 42, "initial_weight": 1000, "used_weight": 120, "spool_weight": 180,
-    "filament": {"material": "PLA+", "name": "Olive Green", "color_hex": "6B8E23",
-                 "diameter": 1.75, "density": 1.24, "settings_extruder_temp": 215,
-                 "settings_bed_temp": 60, "vendor": {"name": "Hatchbox"}},
+SPOOLMAN_SPOOL: dict[str, Any] = {
+    "id": 42,
+    "initial_weight": 1000,
+    "used_weight": 120,
+    "spool_weight": 180,
+    "filament": {
+        "material": "PLA+",
+        "name": "Olive Green",
+        "color_hex": "6B8E23",
+        "diameter": 1.75,
+        "density": 1.24,
+        "settings_extruder_temp": 215,
+        "settings_bed_temp": 60,
+        "vendor": {"name": "Hatchbox"},
+    },
 }
 
 
-class FakeSession(object):
+class FakeSession:
     """A card that keeps what is written into its memory image."""
 
-    def __init__(self, tag, fail_at=None):
+    def __init__(self, tag: Tag, fail_at: int | None = None) -> None:
         self.tag = tag
         self.memory = bytearray(tag.memory)
         self.order = []
         self.fail_at = fail_at
 
-    def _put(self, unit, size, data):
+    def _put(self, unit: int, size: int, data: bytes) -> bool:
         if unit == self.fail_at:
             return False
         self.order.append(unit)
-        self.memory[unit * size:unit * size + len(data)] = data
+        self.memory[unit * size : unit * size + len(data)] = data
         return True
 
-    def type2_write(self, page, data):
+    def type2_write(self, page: int, data: bytes) -> bool:
         return self._put(page, 4, data)
 
-    def iso15693_write(self, block, data):
+    def iso15693_write(self, block: int, data: bytes) -> bool:
         return self._put(block, self.tag.block_size, data)
 
-    def reselect(self):
+    def reselect(self) -> bool:
         return True
 
-    def written(self):
-        return Tag(self.tag.uid, self.tag.tech, self.tag.kind, bytes(self.memory),
-                   sak=self.tag.sak, block_size=self.tag.block_size)
+    def written(self) -> Tag:
+        return Tag(
+            self.tag.uid,
+            self.tag.tech,
+            self.tag.kind,
+            bytes(self.memory),
+            sak=self.tag.sak,
+            block_size=self.tag.block_size,
+        )
 
 
-def blank_ntag(pages=135):
+def blank_ntag(pages: int = 135) -> Tag:
     return type2_tag(user=b"\x03\x00\xfe", pages=pages)
 
 
-def blank_slix2():
+def blank_slix2() -> Tag:
     return Tag(b"\xe0\x04\x01\x08\x11\x22\x33\x44", "iso15693", "type5", bytes(320), block_size=4)
 
 
-def write(tag, spool, fmt=tag_writer.FORMAT_AUTO):
+def write(
+    tag: Tag, spool: SpoolData, fmt: str = tag_writer.FORMAT_AUTO
+) -> tuple[Plan, FakeSession]:
     plan = tag_writer.plan(tag, spool, fmt)
     session = FakeSession(tag)
     tag_writer.write_tag(session, tag, plan)
@@ -77,10 +102,17 @@ class EncoderTest(unittest.TestCase):
         self.assertEqual(sorted(session.order), list(range(4, 4 + len(session.order))))
 
     def test_small_tag_drops_optional_fields(self):
-        spool = tag_writer.SpoolData(material="PLA", brand="Elegoo", color="6B8E23",
-                                     nozzle_temp=210, bed_temp=60, spool_id=5, weight=1000,
-                                     diameter=1.75)
-        tag = blank_ntag(pages=45)          # NTAG213: 144 bytes
+        spool = tag_writer.SpoolData(
+            material="PLA",
+            brand="Elegoo",
+            color="6B8E23",
+            nozzle_temp=210,
+            bed_temp=60,
+            spool_id=5,
+            weight=1000,
+            diameter=1.75,
+        )
+        tag = blank_ntag(pages=45)  # NTAG213: 144 bytes
         tag.memory = tag.memory[:14] + bytes([18]) + tag.memory[15:]
         plan, session = write(tag, spool)
         self.assertTrue(plan.note)
@@ -99,9 +131,12 @@ class EncoderTest(unittest.TestCase):
     def test_json_is_compact_in_order(self):
         spool = tag_writer.SpoolData(material="petg", color="#00ff00", nozzle_temp=240)
         data, skipped = tag_writer.openspool_json(spool, 0)
-        self.assertEqual(data, b'{"protocol":"openspool","version":"1.0","type":"PETG",'
-                               b'"color_hex":"00FF00","brand":"Generic","min_temp":"240",'
-                               b'"max_temp":"240"}')
+        self.assertEqual(
+            data,
+            b'{"protocol":"openspool","version":"1.0","type":"PETG",'
+            b'"color_hex":"00FF00","brand":"Generic","min_temp":"240",'
+            b'"max_temp":"240"}',
+        )
         self.assertEqual(skipped, [])
 
     def test_openprinttag_round_trip(self):
@@ -127,7 +162,7 @@ class EncoderTest(unittest.TestCase):
 
 
 class RefusalTest(unittest.TestCase):
-    def spool(self):
+    def spool(self) -> SpoolData:
         return tag_writer.SpoolData(material="PLA", color="FF0000")
 
     def test_unformatted_ntag(self):
@@ -148,8 +183,9 @@ class RefusalTest(unittest.TestCase):
 
     def test_vendor_data(self):
         self.assertIsNotNone(tag_writer.refusal(blank_ntag(), "TigerTag"))
-        self.assertIsNotNone(tag_writer.refusal(
-            Tag(b"\x01\x02\x03\x04", "iso14443a", "mifare_classic"), None))
+        self.assertIsNotNone(
+            tag_writer.refusal(Tag(b"\x01\x02\x03\x04", "iso14443a", "mifare_classic"), None)
+        )
         self.assertIsNone(tag_writer.refusal(blank_ntag(), "OpenSpool"))
         self.assertIsNone(tag_writer.refusal(blank_ntag(), None))
 
@@ -161,7 +197,7 @@ class RefusalTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
-    def plugin(self):
+    def plugin(self) -> tuple[ValvetagKlipper, FakeGcode]:
         plugin, gcode, objects = make_plugin()
         plugin.reader_state = "connected"
         return plugin, gcode
@@ -200,7 +236,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(plugin.get_status(0)["write"]["state"], "failed")
         self.assertIsNone(plugin._write_job)
         plugin.reader_state = "searching"
-        with self.assertRaises(Exception):
+        with self.assertRaises(CommandError):
             gcode.commands["NFC_WRITE"](FakeGcmd(gcode, MATERIAL="PLA"))
 
 

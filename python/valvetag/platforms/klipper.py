@@ -19,16 +19,23 @@ USB readers: the reader search never probes a Klipper MCU (USB ID
 1d50:614e) or a port named by an [mcu] serial: option, and only probes the
 USB serial chips readers use (readers/detect.py)."""
 
+from __future__ import annotations
+
 import glob
 import logging
 import os
 import re
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from .. import rename
 from ..lane_data import LaneData
 from ..names import NAME
 from ..spoolman import is_bound
 from ..tag import normalize_color
+
+if TYPE_CHECKING:
+    from ..klipper_plugin import Scan
 
 # Seconds after SET_SPOOL_ID before the AFC lane is checked for the spool
 # (AFC fetches it from Spoolman after the command returns).
@@ -99,6 +106,12 @@ def afc_material(material):
     return text[:32] or None
 
 
+def slot_text(scan: Scan, material: str | None, color: str | None) -> str:
+    """The slot's material/color summary for a respond line, or the scan's
+    title."""
+    return " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
+
+
 class KlipperPlatform:
     name = "klipper"
     lane_data_class = LaneData
@@ -126,6 +139,17 @@ class KlipperPlatform:
     def ready(self):
         self.sensor = self.printer.lookup_object(f"filament_switch_sensor {self.sensor_name}", None)
 
+    def _bind_spool(self, scan: Scan, spool: dict[str, Any]) -> None:
+        """Links the tag's UID to the Spoolman spool (option bind_card_uid)."""
+        core = self.core
+        if (
+            core.bind_card_uid
+            and scan.uid
+            and core.spoolman is not None
+            and not is_bound(spool, scan.uid)
+        ):
+            core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
+
     # --- AFC ---------------------------------------------------------------
 
     def afc(self):
@@ -135,12 +159,6 @@ class KlipperPlatform:
         """AFC's lanes in AFC's order, or [] without AFC."""
         lanes = getattr(self.afc(), "lanes", None)
         return list(lanes.values()) if isinstance(lanes, dict) else []
-
-    def afc_lane_named(self, name):
-        for lane in self.afc_lanes():
-            if lane.name == name:
-                return lane
-        return None
 
     def afc_lane(self, slot_number):
         lanes = self.afc_lanes()
@@ -153,8 +171,7 @@ class KlipperPlatform:
                 return n
         return None
 
-    def _afc_slots(self, lanes):
-        current = None
+    def _afc_slots(self, lanes: list[Any]) -> dict[str, Any]:
         function = getattr(self.afc(), "function", None)
         try:
             current = function.get_current_lane() if function is not None else None
@@ -186,9 +203,9 @@ class KlipperPlatform:
             self._check_timer = reactor.register_timer(self._check_spools)
         reactor.update_timer(self._check_timer, reactor.monotonic() + AFC_CHECK_DELAY)
 
-    def _check_spools(self, eventtime):
+    def _check_spools(self, eventtime: float) -> float:
         checks, self._checks = self._checks, []
-        lanes = dict((lane.name, lane) for lane in self.afc_lanes())
+        lanes = {lane.name: lane for lane in self.afc_lanes()}
         for lane_name, spool_id, label in checks:
             lane = lanes.get(lane_name)
             if lane is not None and getattr(lane, "spool_id", None) != spool_id:
@@ -198,8 +215,14 @@ class KlipperPlatform:
                 )
         return self.core.reactor.NEVER
 
-    def _afc_assign(self, scan, lane, label, respond, run_gcode):
-        core = self.core
+    def _afc_assign(
+        self,
+        scan: Scan,
+        lane: Any,
+        label: str,
+        respond: Callable[[str], Any],
+        run_gcode: Callable[[str], Any],
+    ) -> None:
         spool = scan.spool
         if spool is not None:
             weight = spool.get("remaining_weight", 1)
@@ -221,13 +244,7 @@ class KlipperPlatform:
                     respond(f"NFC: spool {int(spool['id'])} left {other.name}")
             run_gcode(f"SET_SPOOL_ID LANE={lane.name} SPOOL_ID={int(spool['id'])}")
             self._check_later(lane.name, spool["id"], label)
-            if (
-                core.bind_card_uid
-                and scan.uid
-                and core.spoolman is not None
-                and not is_bound(spool, scan.uid)
-            ):
-                core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
+            self._bind_spool(scan, spool)
             respond(f"NFC: {label} is now {scan.title()} (Spoolman spool {int(spool['id'])})")
             return
         if getattr(lane, "spool_id", None) is not None:
@@ -239,7 +256,7 @@ class KlipperPlatform:
             run_gcode(f"SET_MATERIAL LANE={lane.name} MATERIAL={material}")
         if color:
             run_gcode(f"SET_COLOR LANE={lane.name} COLOR={color}")
-        what = " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
+        what = slot_text(scan, material, color)
         respond(f"NFC: {label} is now {what} (not in Spoolman)")
 
     # --- one toolhead ------------------------------------------------------
@@ -273,7 +290,15 @@ class KlipperPlatform:
     def slot_word(self, slots):
         return "AFC lane" if self.afc_lanes() else "toolhead"
 
-    def assign(self, scan, slot_number, slots, label, respond, run_gcode):
+    def assign(
+        self,
+        scan: Scan,
+        slot_number: int,
+        slots: dict[str, Any],
+        label: str,
+        respond: Callable[[str], Any],
+        run_gcode: Callable[[str], Any],
+    ) -> None:
         lane = self.afc_lane(slot_number)
         if lane is not None:
             self._afc_assign(scan, lane, label, respond, run_gcode)
@@ -286,19 +311,13 @@ class KlipperPlatform:
         core._write_lane_data(1, core._lane_info(scan, material or None, color or None))
         if spool is not None:
             core._set_active_spool(spool["id"])
-            if (
-                core.bind_card_uid
-                and scan.uid
-                and core.spoolman is not None
-                and not is_bound(spool, scan.uid)
-            ):
-                core._in_background(core.spoolman.bind_uid, spool, scan.uid, scan.tag_format)
+            self._bind_spool(scan, spool)
             respond(
                 f"NFC: {label} now has {scan.title()}"
                 f" (Spoolman spool {spool['id']}, now the active spool)"
             )
             return
-        text = " ".join(p for p in (material, "#" + color if color else "") if p) or scan.title()
+        text = slot_text(scan, material, color)
         if self.clear_active_spool:
             core._set_active_spool(None)
             respond(f"NFC: {label} now has {text}; not in Spoolman, so no spool is active")

@@ -5,7 +5,7 @@
 
 import unittest
 
-from helpers import text_record, type2_tag
+from helpers import mime_record, text_record, type2_tag
 from valvetag import klipper_plugin
 
 
@@ -244,8 +244,6 @@ class PluginTest(unittest.TestCase):
             b'{"protocol":"openspool","type":"PLA","color_hex":"0022FF",'
             b'"spool_id":1776053727949617}'
         )
-        from helpers import mime_record
-
         scan = plugin._process(type2_tag(mime_record("application/json", payload)))
         self.assertEqual(looked_up, [])  # implausible ID not even tried
         self.assertEqual(scan.spool["id"], 12)
@@ -267,8 +265,6 @@ class PluginTest(unittest.TestCase):
         fake.find_spools_by_filament = lambda f: Spoolman.find_spools_by_filament(fake, f)
         plugin.spoolman = fake
         payload = b'{"protocol":"openspool","brand":"Snapmaker","type":"PLA","color_hex":"6600CC"}'
-        from helpers import mime_record
-
         return plugin._process(type2_tag(mime_record("application/json", payload)))
 
     def test_unbound_tag_matches_spool_by_filament(self):

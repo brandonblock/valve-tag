@@ -17,6 +17,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tools.patch_catalog_from_spoolman import serialize_catalog
+
 SCRIPT = Path(__file__).parent.parent / "tools" / "patch_catalog_from_spoolman.py"
 
 
@@ -77,11 +79,10 @@ class CliTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.catalog_path = self.dir / "filament-0.4.json"
-        self.catalog_path.write_text(
-            json.dumps(base_catalog(), ensure_ascii=False, indent=2) + "\n"
-        )
+        self.catalog_path.write_text(serialize_catalog(base_catalog()))
 
     def tearDown(self):
+        self.stub.stop()
         self.tmp.cleanup()
 
     def run_cli(self, *extra, catalog=None):
@@ -113,10 +114,6 @@ class TargetGuardTests(CliTestCase):
         # --catalog mode still fetches filaments, so the run_cli path needs a stub.
         self.stub = SpoolmanStub([])
 
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
-
     def test_no_target_refuses_without_touching_anything(self):
         before = self.catalog_path.read_bytes()
         cmd = [sys.executable, str(SCRIPT), "--out", str(self.dir / "proposal.json")]
@@ -135,10 +132,6 @@ class IdAllocationTests(CliTestCase):
     def setUp(self):
         super().setUp()
         self.stub = SpoolmanStub([spool("ASA", temp=250), spool("HIPS", temp=230)])
-
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
 
     def test_distinct_ids_when_two_materials_share_a_template_letter(self):
         """ASA and HIPS both clone ABS (B group); they must not share an ID."""
@@ -184,11 +177,7 @@ class ProposalPolicyTests(CliTestCase):
             "filament_vendor": "3D Fuel",
             "nozzle_temperature": [230, 260],
         }
-        self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
-
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
+        self.catalog_path.write_text(serialize_catalog(catalog))
 
     def test_vendor_policy_any_uses_fleet_vendor(self):
         result = self.run_cli("--vendor-policy", "any")
@@ -237,10 +226,6 @@ class ApplyTests(CliTestCase):
         super().setUp()
         self.stub = SpoolmanStub([spool("ASA", temp=250), spool("HIPS", temp=230)])
         self.original = self.catalog_path.read_bytes()
-
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
 
     def test_local_apply_adds_entries_with_backup_and_stock_format(self):
         result = self.run_cli("--apply")
@@ -291,10 +276,6 @@ class VendorVariantTests(CliTestCase):
         super().setUp()
         self.stub = SpoolmanStub([spool("PETG", vendor="SUNLU", temp=230)])
 
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
-
     def test_vendor_variant_added_for_representable_material(self):
         result = self.run_cli("--vendor-variants")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -323,7 +304,7 @@ class VendorVariantTests(CliTestCase):
             "filament_vendor": "SUNLU",
             "nozzle_temperature": [220, 240],
         }
-        self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
+        self.catalog_path.write_text(serialize_catalog(catalog))
         result = self.run_cli("--vendor-variants")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.proposal()["additions"], {})
@@ -379,11 +360,7 @@ class RenameTests(CliTestCase):
             "nozzle_temperature": [240, 260],
         }
         self.original = dict(catalog)
-        self.catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
-
-    def tearDown(self):
-        self.stub.stop()
-        super().tearDown()
+        self.catalog_path.write_text(serialize_catalog(catalog))
 
     def test_rename_swaps_key_keeping_content(self):
         result = self.run_cli("--apply", "--rename", "3D Fuel PCTG=3D-Fuel PCTG")

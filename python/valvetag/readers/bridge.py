@@ -5,6 +5,8 @@ PN5180 and the RC522; their drivers hold the whole chip command layer, so
 the bridge firmware stays a thin SPI pipe. The protocol is documented in
 docs/pn5180-bridge.md."""
 
+from __future__ import annotations
+
 import struct
 import time
 
@@ -21,7 +23,7 @@ class NoBridgeError(BridgeError):
     """No bridge answers on the port."""
 
 
-def _crc8(data):
+def _crc8(data: bytes) -> int:
     crc = 0
     for byte in data:
         crc ^= byte
@@ -30,7 +32,7 @@ def _crc8(data):
     return crc
 
 
-class SerialBridge(object):
+class SerialBridge:
     """SPI over the valve-tag serial bridge protocol (v1)."""
 
     SYNC = 0xA5
@@ -40,51 +42,51 @@ class SerialBridge(object):
     CMD_TRANSFER = 0x04
     MAGIC = b"PN5180BRIDGE"
 
-    def __init__(self, path, baud=115200):
+    def __init__(self, path: str, baud: int = 115200) -> None:
         self.port = make_port(path, baud)
         self.path = path
-        self.version = None
+        self.version: str | None = None
 
-    def open(self):
+    def open(self) -> None:
         try:
             self.port.open()
             reply = self._call(self.CMD_HELLO, b"", timeout=0.5)
         except SerialError as exc:
             # Serial errors already name the port.
             self.port.close()
-            raise NoBridgeError(str(exc))
+            raise NoBridgeError(str(exc)) from exc
         except BridgeError as exc:
             self.port.close()
-            raise NoBridgeError("%s: %s" % (self.path, exc))
+            raise NoBridgeError(f"{self.path}: {exc}") from exc
         if not reply.startswith(self.MAGIC):
             self.port.close()
-            raise NoBridgeError("%s: not a valve-tag bridge" % self.path)
-        self.version = reply[len(self.MAGIC):].decode("ascii", "replace")
+            raise NoBridgeError(f"{self.path}: not a valve-tag bridge")
+        self.version = reply[len(self.MAGIC) :].decode("ascii", "replace")
 
-    def close(self):
+    def close(self) -> None:
         self.port.close()
 
-    def reset(self):
+    def reset(self) -> None:
         self._call(self.CMD_RESET, b"", timeout=1.0)
 
-    def exchange(self, tx, rx_len=0, timeout=1.0):
+    def exchange(self, tx: bytes, rx_len: int = 0, timeout: float = 1.0) -> bytes:
         """Send one PN5180 command frame and, if rx_len, read the response
         frame; the bridge waits on BUSY around both."""
         return self._call(self.CMD_EXCHANGE, struct.pack("<H", rx_len) + bytes(tx), timeout)
 
-    def transfer(self, tx, timeout=1.0):
+    def transfer(self, tx: bytes, timeout: float = 1.0) -> bytes:
         """One full-duplex SPI transaction (chip select held for all of tx,
         no BUSY handling): the bytes read while tx was clocked out."""
         return self._call(self.CMD_TRANSFER, bytes(tx), timeout)
 
-    def _call(self, cmd, payload, timeout):
+    def _call(self, cmd: int, payload: bytes, timeout: float) -> bytes:
         body = bytes([cmd]) + struct.pack("<H", len(payload)) + payload
         try:
             self.port.flush_input()
             self.port.write(bytes([self.SYNC]) + body + bytes([_crc8(body)]))
             deadline = time.monotonic() + timeout
             while True:
-                byte = self.port.read_exact(1, max(0., deadline - time.monotonic()))
+                byte = self.port.read_exact(1, max(0.0, deadline - time.monotonic()))
                 if not byte:
                     raise BridgeError("bridge did not answer")
                 if byte[0] == self.SYNC:
@@ -95,13 +97,12 @@ class SerialBridge(object):
             length = struct.unpack_from("<H", head, 1)[0]
             rest = self.port.read_exact(length + 1, timeout)
         except SerialError as exc:
-            raise BridgeError(str(exc))
+            raise BridgeError(str(exc)) from exc
         if len(rest) < length + 1 or _crc8(head + rest[:-1]) != rest[-1]:
             raise BridgeError("corrupt bridge reply")
         if head[0] != cmd | 0x80:
-            raise BridgeError("bridge answered command 0x%02X" % head[0])
+            raise BridgeError(f"bridge answered command 0x{head[0]:02X}")
         data = rest[:-1]
         if not data or data[0] != 0:
-            raise BridgeError("bridge error %d" % (data[0] if data else -1))
+            raise BridgeError(f"bridge error {data[0] if data else -1}")
         return data[1:]
-

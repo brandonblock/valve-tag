@@ -1,19 +1,23 @@
 """What a reader produced (Tag) and what a decoder understood (Filament)."""
 
+from __future__ import annotations
+
+from typing import Any
+
 # Tag technologies, as far as the reader can tell.
 TECH_ISO14443A = "iso14443a"
 TECH_ISO15693 = "iso15693"
 
 # Tag memory layouts the decoders understand.
-KIND_TYPE2 = "type2"                    # MIFARE Ultralight / NTAG21x
+KIND_TYPE2 = "type2"  # MIFARE Ultralight / NTAG21x
 KIND_MIFARE_CLASSIC = "mifare_classic"  # MIFARE Classic 1K / 4K / Mini
-KIND_TYPE4 = "type4"                    # ISO-DEP (DESFire, ...) with NDEF
-KIND_TYPE5 = "type5"                    # ISO 15693 / NFC-V (ICODE SLIX2, ...)
+KIND_TYPE4 = "type4"  # ISO-DEP (DESFire, ...) with NDEF
+KIND_TYPE5 = "type5"  # ISO 15693 / NFC-V (ICODE SLIX2, ...)
 
 MIFARE_BLOCK = 16
 
 
-def mifare_sector_layout(memory_size):
+def mifare_sector_layout(memory_size: int) -> list[tuple[int, int]]:
     """[(first_block, block_count)] for each MIFARE Classic sector: 4 blocks
     per sector for the first 32 sectors, 16 per sector after that (4K)."""
     sectors = []
@@ -26,7 +30,7 @@ def mifare_sector_layout(memory_size):
     return sectors
 
 
-class Tag(object):
+class Tag:
     """A tag as read: its identity and a dump of its memory.
 
     memory starts at the tag's first page/block, so decoder offsets match
@@ -40,8 +44,31 @@ class Tag(object):
       type4           empty; the NDEF file is in ndef
     """
 
-    def __init__(self, uid, tech, kind, memory=b"", atqa=b"", sak=None,
-                 block_size=4, reader=""):
+    uid: bytes
+    tech: str
+    kind: str
+    memory: bytes
+    atqa: bytes
+    sak: int | None
+    block_size: int
+    reader: str
+    ndef: bytes | None
+    sectors_read: set[int]
+    sector_keys: dict[int, str]
+    incomplete: bool
+    write_result: dict[str, Any] | None
+
+    def __init__(
+        self,
+        uid: bytes,
+        tech: str,
+        kind: str,
+        memory: bytes | bytearray = b"",
+        atqa: bytes = b"",
+        sak: int | None = None,
+        block_size: int = 4,
+        reader: str = "",
+    ) -> None:
         self.uid = bytes(uid)
         self.tech = tech
         self.kind = kind
@@ -59,71 +86,105 @@ class Tag(object):
         self.sector_keys = {}
         # True when the tag left the reader before it was fully read.
         self.incomplete = False
-        self.write_result = None     # set when a waiting tag write ran on it
+        self.write_result = None  # set when a waiting tag write ran on it
 
     @property
-    def uid_hex(self):
+    def uid_hex(self) -> str:
         return self.uid.hex().upper()
 
-    def describe(self):
+    def describe(self) -> str:
         parts = [self.kind, self.tech, "UID " + self.uid_hex]
         if self.sak is not None:
-            parts.append("SAK %02X" % self.sak)
+            parts.append(f"SAK {self.sak:02X}")
         if self.kind == KIND_MIFARE_CLASSIC:
             total = len(mifare_sector_layout(len(self.memory)))
-            parts.append("%d/%d sectors" % (len(self.sectors_read), total))
+            parts.append(f"{len(self.sectors_read)}/{total} sectors")
         elif self.memory:
-            parts.append("%d bytes" % len(self.memory))
+            parts.append(f"{len(self.memory)} bytes")
         return ", ".join(parts)
 
 
-class Filament(object):
+class Filament:
     """Filament data decoded from a tag. Every field but fmt is optional;
     a tag that only names a Spoolman spool has nothing but spool_id."""
 
     FIELDS = (
-        "material", "modifiers", "brand", "name", "color", "alpha",
-        "extra_colors", "diameter", "weight", "nozzle_min", "nozzle_max",
-        "bed_temp", "dry_temp", "dry_time", "spool_id", "filament_id",
-        "external_id", "manufactured",
+        "material",
+        "modifiers",
+        "brand",
+        "name",
+        "color",
+        "alpha",
+        "extra_colors",
+        "diameter",
+        "weight",
+        "nozzle_min",
+        "nozzle_max",
+        "bed_temp",
+        "dry_temp",
+        "dry_time",
+        "spool_id",
+        "filament_id",
+        "external_id",
+        "manufactured",
     )
 
-    def __init__(self, fmt, **fields):
-        self.fmt = fmt                # decoder that produced it ("OpenSpool", ...)
-        self.material = None          # base material: "PLA", "PETG-CF", ...
-        self.modifiers = []           # "Silk", "Matte", "HF", ...
+    fmt: str
+    material: str | None
+    modifiers: list[str]
+    brand: str | None
+    name: str | None
+    color: str | None
+    alpha: int
+    extra_colors: list[str]
+    diameter: float | None
+    weight: int | None
+    nozzle_min: int | None
+    nozzle_max: int | None
+    bed_temp: int | None
+    dry_temp: int | None
+    dry_time: float | None
+    spool_id: int | None
+    filament_id: int | None
+    external_id: str | None
+    manufactured: str | None
+
+    def __init__(self, fmt: str, **fields: Any) -> None:
+        self.fmt = fmt  # decoder that produced it ("OpenSpool", ...)
+        self.material = None  # base material: "PLA", "PETG-CF", ...
+        self.modifiers = []  # "Silk", "Matte", "HF", ...
         self.brand = None
-        self.name = None              # product/color name from the tag
-        self.color = None             # "RRGGBB"
+        self.name = None  # product/color name from the tag
+        self.color = None  # "RRGGBB"
         self.alpha = 0xFF
-        self.extra_colors = []        # further "RRGGBB" for multicolor
-        self.diameter = None          # mm
-        self.weight = None            # g of filament on a full spool
-        self.nozzle_min = None        # C
+        self.extra_colors = []  # further "RRGGBB" for multicolor
+        self.diameter = None  # mm
+        self.weight = None  # g of filament on a full spool
+        self.nozzle_min = None  # C
         self.nozzle_max = None
         self.bed_temp = None
         self.dry_temp = None
-        self.dry_time = None          # h
-        self.spool_id = None          # Spoolman spool, if the tag names one
-        self.filament_id = None       # Spoolman filament, if the tag names one
-        self.external_id = None       # vendor identity (TigerTag product, ...)
-        self.manufactured = None      # ISO 8601 date
+        self.dry_time = None  # h
+        self.spool_id = None  # Spoolman spool, if the tag names one
+        self.filament_id = None  # Spoolman filament, if the tag names one
+        self.external_id = None  # vendor identity (TigerTag product, ...)
+        self.manufactured = None  # ISO 8601 date
         for key, value in fields.items():
             if key not in self.FIELDS:
-                raise TypeError("unknown Filament field %r" % key)
+                raise TypeError(f"unknown Filament field {key!r}")
             setattr(self, key, value)
         if self.color is not None:
             self.color = normalize_color(self.color)
         self.extra_colors = [c for c in (normalize_color(c) for c in self.extra_colors) if c]
 
     @property
-    def nozzle_temp(self):
+    def nozzle_temp(self) -> int | None:
         """One printing temperature: the middle of the range."""
         if self.nozzle_min and self.nozzle_max:
-            return int(round((self.nozzle_min + self.nozzle_max) / 2.))
+            return int(round((self.nozzle_min + self.nozzle_max) / 2.0))
         return int(self.nozzle_max or self.nozzle_min or 0) or None
 
-    def title(self):
+    def title(self) -> str:
         """Short name for prompts: brand, material and modifiers."""
         words = [self.brand, self.material] + list(self.modifiers)
         title = " ".join(str(w) for w in words if w)
@@ -131,7 +192,7 @@ class Filament(object):
             title = (title + " " + self.name).strip()
         return title or self.fmt
 
-    def as_dict(self):
+    def as_dict(self) -> dict[str, Any]:
         data = {"format": self.fmt}
         for key in self.FIELDS:
             value = getattr(self, key)
@@ -140,12 +201,12 @@ class Filament(object):
         return data
 
 
-def normalize_color(value):
+def normalize_color(value: str | int | None) -> str | None:
     """'RRGGBB' from '#rgb', 'RRGGBB', 'RRGGBBAA' or an int 0xRRGGBB, or None."""
     if value is None:
         return None
     if isinstance(value, int):
-        return "%06X" % (value & 0xFFFFFF)
+        return f"{value & 0xFFFFFF:06X}"
     text = str(value).strip().lstrip("#").upper()
     if len(text) == 3:
         text = "".join(ch * 2 for ch in text)

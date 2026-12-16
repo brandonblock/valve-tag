@@ -3,12 +3,17 @@
 settings is a dict of reader options: extra_mifare_keys, a list of 6-byte
 keys to try on MIFARE Classic tags."""
 
+from __future__ import annotations
+
 import logging
+from collections.abc import Sequence
+from typing import Any
 
 from ..names import LOGGER_NAME
 from ..readers.base import KeySet
+from ..tag import Filament, Tag
 from . import open_formats, vendors
-from .ndef import tag_records
+from .ndef import NdefRecord, tag_records
 
 LOGGER = logging.getLogger(LOGGER_NAME)
 
@@ -27,18 +32,20 @@ DECODERS = [
 FORMAT_NAMES = [name for name, _ in DECODERS]
 
 
-def mifare_keysets(uid, settings):
+def mifare_keysets(uid: bytes, settings: dict[str, Any]) -> list[KeySet]:
     """Key sets to try on a MIFARE Classic tag: keys from mifare_keys."""
     keysets = []
     extra = settings.get("extra_mifare_keys") or []
     if extra:
         keysets.append(KeySet("custom", [extra[0]] * 40, [extra[0]] * 40))
         for index, key in enumerate(extra[1:]):
-            keysets.append(KeySet("custom%d" % (index + 2), [key] * 40, [key] * 40))
+            keysets.append(KeySet(f"custom{index + 2}", [key] * 40, [key] * 40))
     return keysets
 
 
-def decode(tag, settings=None, disabled=()):
+def decode(
+    tag: Tag, settings: dict[str, Any] | None = None, disabled: Sequence[str] = ()
+) -> tuple[Filament | None, list[NdefRecord]]:
     """(Filament or None, NDEF records). A Spoolman reference found next to
     other data (e.g. an OpenSpool tag that also carries a spool_id) is
     merged into the richer result."""

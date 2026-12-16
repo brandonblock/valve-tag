@@ -7,13 +7,17 @@ whole PN5180 command layer.
 Status: written from the PN5180 datasheet and not yet run against hardware;
 the bridge firmware is not part of this release."""
 
+from __future__ import annotations
+
+import contextlib
 import logging
 import struct
 import time
+from collections.abc import Callable
 
 from ..names import LOGGER_NAME
-from ..tag import TECH_ISO14443A, TECH_ISO15693
-from .base import CardSession, Reader
+from ..tag import TECH_ISO14443A, TECH_ISO15693, Tag
+from .base import CardSession, KeySet, Reader
 from .bridge import BridgeError, SerialBridge  # noqa: F401  (SerialBridge for callers)
 
 LOGGER = logging.getLogger(LOGGER_NAME)
@@ -58,29 +62,30 @@ class Pn5180Error(IOError):
 
 # --- PN5180 command layer --------------------------------------------------
 
-class Pn5180(object):
-    def __init__(self, transport):
+
+class Pn5180:
+    def __init__(self, transport: SerialBridge) -> None:
         self.t = transport
 
-    def write_register(self, reg, value):
+    def write_register(self, reg: int, value: int) -> None:
         self.t.exchange(struct.pack("<BBI", CMD_WRITE_REGISTER, reg, value))
 
-    def or_register(self, reg, mask):
+    def or_register(self, reg: int, mask: int) -> None:
         self.t.exchange(struct.pack("<BBI", CMD_WRITE_REGISTER_OR_MASK, reg, mask))
 
-    def and_register(self, reg, mask):
+    def and_register(self, reg: int, mask: int) -> None:
         self.t.exchange(struct.pack("<BBI", CMD_WRITE_REGISTER_AND_MASK, reg, mask))
 
-    def read_register(self, reg):
+    def read_register(self, reg: int) -> int:
         return struct.unpack("<I", self.t.exchange(bytes([CMD_READ_REGISTER, reg]), 4))[0]
 
-    def read_eeprom(self, addr, length):
+    def read_eeprom(self, addr: int, length: int) -> bytes:
         return self.t.exchange(bytes([CMD_READ_EEPROM, addr, length]), length)
 
-    def load_rf_config(self, config):
+    def load_rf_config(self, config: tuple[int, int]) -> None:
         self.t.exchange(bytes([CMD_LOAD_RF_CONFIG, config[0], config[1]]))
 
-    def rf_on(self):
+    def rf_on(self) -> None:
         self.t.exchange(bytes([CMD_RF_ON, 0x00]))
         deadline = time.monotonic() + 0.1
         while not self.read_register(REG_IRQ_STATUS) & IRQ_TX_RFON:
@@ -88,14 +93,14 @@ class Pn5180(object):
                 break
         self.clear_irq()
 
-    def rf_off(self):
+    def rf_off(self) -> None:
         self.t.exchange(bytes([CMD_RF_OFF, 0x00]))
         self.clear_irq()
 
-    def clear_irq(self):
+    def clear_irq(self) -> None:
         self.write_register(REG_IRQ_CLEAR, 0x000FFFFF)
 
-    def crc(self, enabled):
+    def crc(self, enabled: bool) -> None:
         if enabled:
             self.or_register(REG_CRC_RX_CONFIG, 0x01)
             self.or_register(REG_CRC_TX_CONFIG, 0x01)
@@ -103,7 +108,7 @@ class Pn5180(object):
             self.and_register(REG_CRC_RX_CONFIG, 0xFFFFFFFE)
             self.and_register(REG_CRC_TX_CONFIG, 0xFFFFFFFE)
 
-    def transceive(self, data, valid_bits=0, timeout=0.05):
+    def transceive(self, data: bytes, valid_bits: int = 0, timeout: float = 0.05) -> bytes:
         """Send a frame and return the card's answer, or raise Pn5180Error."""
         self.clear_irq()
         # Idle, then start the transceive state machine.
@@ -119,7 +124,7 @@ class Pn5180(object):
                 raise Pn5180Error("no answer")
         status = self.read_register(REG_RX_STATUS)
         if status & (0x7 << 16):
-            raise Pn5180Error("receive error 0x%08X" % status)
+            raise Pn5180Error(f"receive error 0x{status:08X}")
         length = status & 0x1FF
         if not length:
             raise Pn5180Error("empty answer")
@@ -127,32 +132,34 @@ class Pn5180(object):
         self.clear_irq()
         return data
 
-    def mifare_authenticate(self, key, key_b, block, uid4):
-        resp = self.t.exchange(bytes([CMD_MIFARE_AUTHENTICATE]) + key
-                               + bytes([0x61 if key_b else 0x60, block]) + uid4, 1,
-                               timeout=1.0)
+    def mifare_authenticate(self, key: bytes, key_b: bool, block: int, uid4: bytes) -> bool:
+        resp = self.t.exchange(
+            bytes([CMD_MIFARE_AUTHENTICATE]) + key + bytes([0x61 if key_b else 0x60, block]) + uid4,
+            1,
+            timeout=1.0,
+        )
         return bool(resp) and resp[0] == 0
 
 
 class Iso14443Session(CardSession):
-    def __init__(self, chip, uid, atqa, sak):
+    def __init__(self, chip: Pn5180, uid: bytes, atqa: bytes, sak: int) -> None:
         self.chip = chip
         self.tech = TECH_ISO14443A
         self.uid = uid
         self.atqa = atqa
         self.sak = sak
 
-    def _try(self, data, timeout=0.05):
+    def _try(self, data: bytes, timeout: float = 0.05) -> bytes | None:
         try:
             return self.chip.transceive(data, timeout=timeout)
         except Pn5180Error:
             return None
 
-    def type2_read(self, page):
+    def type2_read(self, page: int) -> bytes | None:
         data = self._try(bytes([0x30, page]))
         return data if data is not None and len(data) >= 16 else None
 
-    def type2_write(self, page, data):
+    def type2_write(self, page: int, data: bytes) -> bool:
         # The ACK is 4 bits without CRC: receive without the CRC check.
         self.chip.and_register(REG_CRC_RX_CONFIG, 0xFFFFFFFE)
         try:
@@ -161,30 +168,30 @@ class Iso14443Session(CardSession):
             self.chip.or_register(REG_CRC_RX_CONFIG, 0x01)
         return bool(answer) and answer[0] & 0x0F == 0x0A
 
-    def mifare_auth(self, block, key, key_b=False):
+    def mifare_auth(self, block: int, key: bytes, key_b: bool = False) -> bool:
         return self.chip.mifare_authenticate(key, key_b, block, self.uid[-4:])
 
-    def mifare_read(self, block):
+    def mifare_read(self, block: int) -> bytes | None:
         return self.type2_read(block)
 
-    def reselect(self):
+    def reselect(self) -> bool:
         self.chip.rf_off()
         time.sleep(0.005)
         found = activate_iso14443a(self.chip)
         return found is not None and found[0] == self.uid
 
-    def apdu(self, command):
+    def apdu(self, command: bytes) -> None:
         return None  # ISO-DEP framing is not implemented for the PN5180
 
 
 class Iso15693Session(CardSession):
-    def __init__(self, chip, uid_lsb):
+    def __init__(self, chip: Pn5180, uid_lsb: bytes) -> None:
         self.chip = chip
         self.tech = TECH_ISO15693
         self.uid_lsb = uid_lsb
         self.uid = uid_lsb[::-1]
 
-    def iso15693_read(self, first_block, count):
+    def iso15693_read(self, first_block: int, count: int) -> bytes | None:
         if count == 1:
             cmd = bytes([0x22, 0x20]) + self.uid_lsb + bytes([first_block])
         else:
@@ -197,7 +204,7 @@ class Iso15693Session(CardSession):
             return None
         return resp[1:]
 
-    def iso15693_write(self, block, data):
+    def iso15693_write(self, block: int, data: bytes) -> bool:
         # WRITE SINGLE BLOCK, addressed; ICODE tags answer within ~20 ms.
         cmd = bytes([0x22, 0x21]) + self.uid_lsb + bytes([block]) + bytes(data)
         try:
@@ -206,7 +213,7 @@ class Iso15693Session(CardSession):
             return False
         return bool(resp) and not resp[0] & 0x01
 
-    def iso15693_system_info(self):
+    def iso15693_system_info(self) -> tuple[int, int] | None:
         try:
             resp = self.chip.transceive(bytes([0x22, 0x2B]) + self.uid_lsb, timeout=0.05)
         except Pn5180Error:
@@ -215,21 +222,21 @@ class Iso15693Session(CardSession):
             return None
         flags = resp[1]
         pos = 10
-        pos += 1 if flags & 0x01 else 0   # DSFID
-        pos += 1 if flags & 0x02 else 0   # AFI
+        pos += 1 if flags & 0x01 else 0  # DSFID
+        pos += 1 if flags & 0x02 else 0  # AFI
         if flags & 0x04 and len(resp) >= pos + 2:
             return resp[pos] + 1, (resp[pos + 1] & 0x1F) + 1
         return None
 
 
-def activate_iso14443a(chip):
+def activate_iso14443a(chip: Pn5180) -> tuple[bytes, bytes, int] | None:
     """(uid, atqa, sak) of the card in the field, or None."""
     chip.load_rf_config(RF_CONFIG_ISO14443A_106)
     chip.rf_on()
-    chip.and_register(REG_SYSTEM_CONFIG, 0xFFFFFFBF)   # MIFARE crypto off
+    chip.and_register(REG_SYSTEM_CONFIG, 0xFFFFFFBF)  # MIFARE crypto off
     chip.crc(False)
     try:
-        atqa = chip.transceive(b"\x26", valid_bits=7)   # REQA
+        atqa = chip.transceive(b"\x26", valid_bits=7)  # REQA
     except Pn5180Error:
         return None
     uid = b""
@@ -248,7 +255,7 @@ def activate_iso14443a(chip):
         except Pn5180Error:
             return None
         sak = sak_frame[0]
-        if answer[0] == 0x88:      # cascade tag: more UID bytes follow
+        if answer[0] == 0x88:  # cascade tag: more UID bytes follow
             uid += answer[1:4]
         else:
             uid += answer[:4]
@@ -257,7 +264,7 @@ def activate_iso14443a(chip):
     return uid, bytes(atqa[:2]), sak
 
 
-def inventory_iso15693(chip):
+def inventory_iso15693(chip: Pn5180) -> bytes | None:
     chip.load_rf_config(RF_CONFIG_ISO15693_26)
     chip.rf_on()
     try:
@@ -272,38 +279,39 @@ def inventory_iso15693(chip):
 class Pn5180Reader(Reader):
     chip_type = "pn5180"
 
-    def __init__(self, transport, keysets_for_uid=None):
+    def __init__(
+        self,
+        transport: SerialBridge,
+        keysets_for_uid: Callable[[bytes], list[KeySet]] | None = None,
+    ) -> None:
         Reader.__init__(self, keysets_for_uid)
         self.transport = transport
         self.chip = Pn5180(transport)
         self.name = "PN5180"
-        self._present = None
+        self._present: bytes | None = None
         self._misses = 0
 
-    def open(self):
+    def open(self) -> None:
         self.transport.open()
         try:
             self.transport.reset()
             fw = self.chip.read_eeprom(EEPROM_FIRMWARE_VERSION, 2)
         except (BridgeError, Pn5180Error) as exc:
             self.transport.close()
-            raise BridgeError("PN5180: %s" % exc)
+            raise BridgeError(f"PN5180: {exc}") from exc
         # Released PN5180 firmware is 3.x or 4.x (5 leaves room for the
         # next); anything else is another chip, such as an RC522, on the bridge.
         if fw[1] not in (3, 4, 5):
             self.transport.close()
-            raise BridgeError("PN5180: no PN5180 on the bridge (firmware %02X %02X)"
-                              % (fw[1], fw[0]))
-        self.name = "PN5180 fw %d.%d via %s" % (fw[1], fw[0], getattr(self.transport, "path", "bridge"))
+            raise BridgeError(f"PN5180: no PN5180 on the bridge (firmware {fw[1]:02X} {fw[0]:02X})")
+        self.name = f"PN5180 fw {fw[1]}.{fw[0]} via {getattr(self.transport, 'path', 'bridge')}"
 
-    def close(self):
-        try:
+    def close(self) -> None:
+        with contextlib.suppress(Exception):
             self.chip.rf_off()
-        except Exception:
-            pass
         self.transport.close()
 
-    def poll(self):
+    def poll(self) -> Tag | None:
         session = None
         found = activate_iso14443a(self.chip)
         if found is not None:
@@ -329,6 +337,5 @@ class Pn5180Reader(Reader):
             self._present = session.uid
         return tag
 
-    def describe(self):
+    def describe(self) -> str:
         return self.name
-

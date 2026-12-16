@@ -144,6 +144,12 @@ def make_plugin(options=None):
     return plugin, gcode, webhooks
 
 
+def sensor_reads_empty(plugin):
+    """Swap the fake sensor's runout helper so the filament reads absent."""
+    sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
+    sensor.runout_helper = type("H", (), {"filament_present": False})()
+
+
 class KlipperPlatformTest(unittest.TestCase):
     def test_scan_assigns_without_prompt(self):
         plugin, gcode, webhooks = make_plugin()
@@ -197,11 +203,10 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def test_unload_clears_the_assignment(self):
         plugin, gcode, webhooks = make_plugin()
-        sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
         plugin._handle_scan(plugin._process(text_tag("PLA:112233")))
         self.assertTrue(plugin.assigned)
         self.assertIsNone(plugin.platform.state_event(True))  # filament in: baseline
-        sensor.runout_helper = type("H", (), {"filament_present": False})()
+        sensor_reads_empty(plugin)
         plugin._lifecycle_check()
         self.assertEqual(webhooks.calls[-1], ("spoolman_set_active_spool", {"spool_id": None}))
         self.assertFalse(plugin.assigned)
@@ -209,16 +214,14 @@ class KlipperPlatformTest(unittest.TestCase):
 
     def test_state_event_reports_the_unload(self):
         plugin, _, _ = make_plugin()
-        sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
         plugin._handle_scan(plugin._process(text_tag("PLA:112233")))
         self.assertIsNone(plugin.platform.state_event(True))  # filament still in
-        sensor.runout_helper = type("H", (), {"filament_present": False})()
+        sensor_reads_empty(plugin)
         self.assertEqual(plugin.platform.state_event(True), "unloaded")
 
     def test_no_unload_event_when_not_assigned(self):
         plugin, _, _ = make_plugin()
-        sensor = plugin.printer.objects["filament_switch_sensor filament_sensor"]
-        sensor.runout_helper = type("H", (), {"filament_present": False})()
+        sensor_reads_empty(plugin)
         self.assertIsNone(plugin.platform.state_event(False))
 
     # --- With AFC ------------------------------------------------------------

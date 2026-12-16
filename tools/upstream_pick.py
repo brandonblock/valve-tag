@@ -28,6 +28,7 @@ and survive a pick untouched.
 from __future__ import annotations
 
 import argparse
+import ast
 import subprocess
 import sys
 from collections.abc import Callable
@@ -85,7 +86,7 @@ def map_path(path: str) -> str:
     for old, new in FULL_MAP:
         if old.endswith("/") and path.startswith(old):
             return new + path[len(old) :]
-        if path == old or path.startswith(old):
+        if path.startswith(old):
             return path.replace(old, new, 1)
     return path
 
@@ -106,10 +107,14 @@ def map_text(text: str) -> str:
     return text
 
 
-def git(repo: Path, *args: str) -> str:
-    run = subprocess.run(
+def run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
     )
+
+
+def git(repo: Path, *args: str) -> str:
+    run = run_git(repo, *args)
     if run.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed:\n{run.stderr}")
     return run.stdout
@@ -117,76 +122,111 @@ def git(repo: Path, *args: str) -> str:
 
 def file_exists_in(repo: Path, rev_path: str) -> bool:
     """rev_path is <rev>:<path> as git cat-file takes it."""
-    run = subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "-e", rev_path],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return run.returncode == 0
+    return run_git(repo, "cat-file", "-e", rev_path).returncode == 0
 
 
 def tracked(repo: Path, path: str) -> bool:
-    run = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "--error-unmatch", path],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return run.returncode == 0
+    return run_git(repo, "ls-files", "--error-unmatch", path).returncode == 0
 
 
 def blob_sha(repo: Path, rev: str, path: str) -> str | None:
     """The blob sha of <rev>:<path>, or None when it does not exist."""
-    run = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", f"{rev}:{path}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    run = run_git(repo, "rev-parse", f"{rev}:{path}")
     return run.stdout.strip() if run.returncode == 0 else None
+
+
+def blob_text(repo: Path, rev: str, path: str) -> str | None:
+    """The text of <rev>:<path>, or None when it does not exist."""
+    run = run_git(repo, "show", f"{rev}:{path}")
+    return run.stdout if run.returncode == 0 else None
+
+
+class _StripAnnotations(ast.NodeTransformer):
+    """Strips type annotations so a hinted fork file compares equal to
+    upstream's unhinted source when the divergence is hints only."""
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        self.generic_visit(node)
+        node.returns = None
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        self.generic_visit(node)
+        node.returns = None
+        return node
+
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        self.generic_visit(node)
+        node.annotation = None
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt | None:
+        self.generic_visit(node)
+        if node.value is None:
+            return None  # a bare `x: T` declaration disappears
+        return ast.copy_location(ast.Assign(targets=[node.target], value=node.value), node)
+
+
+def semantic_dump(text: str) -> str:
+    """ast.dump of the parse with every type annotation stripped."""
+    tree = _StripAnnotations().visit(ast.parse(text))
+    return ast.dump(tree)
+
+
+def annotations_only(ours_text: str | None, theirs_text: str | None) -> bool:
+    """Whether our blob is the upstream parent under the rewrite map plus
+    type hints: equal to map_text(theirs) outright, or equal once both
+    sides strip annotations. Non-Python text has no hints to strip, so
+    only exact mapped equality counts there."""
+    if ours_text is None or theirs_text is None:
+        return False
+    mapped = map_text(theirs_text)
+    if ours_text == mapped:
+        return True
+    try:
+        return semantic_dump(ours_text) == semantic_dump(mapped)
+    except SyntaxError:
+        return False
 
 
 def classify(repo: Path, commit: str, paths: list[str]) -> list[Verdict]:
     """Classify each upstream-touched path against our tree and the map.
     Blob comparison against the upstream parent decides verbatim from
-    diverged, so a ledgered divergence in an exempt file is visible in
-    the report instead of assumed away."""
+    diverged; a diverged file that equals the mapped upstream parent once
+    annotations strip is reported as annotations-only, so hand-porting
+    effort is known before anything applies."""
     verdicts: list[Verdict] = []
     for path in paths:
         ours = map_path(path)
-        upstream_deleted = file_exists_in(repo, f"{commit}~1:{path}") and not file_exists_in(
-            repo, f"{commit}:{path}"
-        )
+        existed_before = file_exists_in(repo, f"{commit}~1:{path}")
+        upstream_deleted = existed_before and not file_exists_in(repo, f"{commit}:{path}")
         if is_dropped(path):
             verdicts.append(Verdict(path, ours, "skip-dropped", "dropped surface"))
             continue
         if not tracked(repo, ours):
-            if file_exists_in(repo, f"{commit}~1:{path}"):
+            if existed_before:
                 note = "existed upstream, absent here: renamed beyond the map?"
                 verdicts.append(Verdict(path, ours, "review", note))
             else:
                 verdicts.append(Verdict(path, ours, "new-review", "upstream adds this file"))
             continue
-        note = "mapped path tracked here"
         if upstream_deleted:
             note = "upstream deletes this file"
         elif blob_sha(repo, "HEAD", ours) == blob_sha(repo, f"{commit}~1", path):
             note = "our copy is verbatim upstream at the parent"
         else:
-            note = "our copy diverged from upstream (check the ledger)"
+            ours_text = blob_text(repo, "HEAD", ours)
+            theirs = blob_text(repo, f"{commit}~1", path)
+            if annotations_only(ours_text, theirs):
+                note = "annotations-only divergence: semantically the upstream parent"
+            else:
+                note = "semantic divergence from upstream (check the ledger)"
         verdicts.append(Verdict(path, ours, "apply", note))
     return verdicts
 
 
 def ensure_upstream(repo: Path, url: str) -> None:
-    run = subprocess.run(
-        ["git", "-C", str(repo), "remote", "get-url", UPSTREAM_REMOTE],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if run.returncode != 0:
+    if run_git(repo, "remote", "get-url", UPSTREAM_REMOTE).returncode != 0:
         git(repo, "remote", "add", UPSTREAM_REMOTE, url)
     git(repo, "fetch", "--quiet", UPSTREAM_REMOTE)
 
@@ -235,20 +275,25 @@ def pick(
         return False
 
     # Untracked files (this tool's own patch under out/) are not dirt.
-    if subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
-        capture_output=True,
-        text=True,
-    ).stdout.strip():
+    if run_git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         raise SystemExit("--apply needs a tree with no uncommitted changes")
-    run = subprocess.run(
-        ["git", "-C", str(repo), "apply", "--3way", str(patch_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    run = run_git(repo, "apply", "--3way", str(patch_path))
     if run.returncode != 0:
-        raise SystemExit(f"the mapped patch does not apply cleanly:\n{run.stdout}{run.stderr}")
+        # Hint divergence between upstream's unhinted files and ours breaks
+        # context matching; land what applies and leave the rest as .rej
+        # files so the hand port starts from the hunks. --reject exits 1
+        # whenever it rejects a hunk, so a nonzero exit is a failure only
+        # when nothing was rejected.
+        retry = run_git(repo, "apply", "--reject", str(patch_path))
+        rejected = sorted(str(p.relative_to(repo)) for p in repo.rglob("*.rej"))
+        if not rejected:
+            raise SystemExit(
+                "the mapped patch does not apply cleanly:\n"
+                f"{run.stdout}{run.stderr}{retry.stdout}{retry.stderr}"
+            )
+        print(
+            "partial apply: conflicts left as .rej files for hand porting: " + ", ".join(rejected)
+        )
     print("patch applied; running the gate")
     code, output = gate()
     if code != 0:
@@ -257,7 +302,7 @@ def pick(
         )
         return False
     # The commit carries the pick's files, never this tool's patch under out/.
-    git(repo, "add", "-A", "--", ".", ":(exclude)out")
+    git(repo, "add", "-A", "--", ".", ":(exclude)out", ":(exclude)*.rej")
     git(
         repo,
         "commit",

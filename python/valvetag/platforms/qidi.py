@@ -14,14 +14,21 @@ filament.
 USB readers: like the klipper platform, the reader search never probes a
 Klipper MCU."""
 
+from __future__ import annotations
+
 import json
 import logging
 import re
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from ..names import LOGGER_NAME
 from ..spoolman import is_bound
 from ..tag import normalize_color
 from .klipper import KlipperPlatform
+
+if TYPE_CHECKING:
+    from ..klipper_plugin import Scan
 
 # The [valvetag] options only this platform reads.
 OPTIONS = ("filament_db",)
@@ -100,7 +107,12 @@ class QidiPlatform(KlipperPlatform):
     def vo_spoolman(self):
         return self.printer.lookup_object("vo_spoolman", None) is not None
 
-    def state_event(self, assigned):
+    def _save_variables(self) -> dict[str, Any]:
+        return (
+            getattr(self.printer.lookup_object("save_variables", None), "allVariables", None) or {}
+        )
+
+    def state_event(self, assigned: bool) -> str | None:
         """Also flag an out-of-band preset edit: the saved slot 16 catalog ID
         moved to something this plugin did not write (the QIDI UI's own
         filament change), so the bound spool no longer matches. A scan that
@@ -108,15 +120,13 @@ class QidiPlatform(KlipperPlatform):
         event = KlipperPlatform.state_event(self, assigned)
         if event or not assigned:
             return event
-        variables = (
-            getattr(self.printer.lookup_object("save_variables", None), "allVariables", None) or {}
-        )
+        variables = self._save_variables()
         saved = variables.get("filament_slot16")
         if saved is None or self.filament_id is None:
             return None
         return "edited" if str(saved).strip("'\"") != self.filament_id else None
 
-    def restore_assignment(self):
+    def restore_assignment(self) -> tuple[bool, str | None]:
         """Arm the unload auto-clear across a restart: VO's slot 16 binding
         survives one in save_variables (and keeps attributing usage), while
         the plugin's assignment flag does not. Returns (True, None) once
@@ -129,9 +139,7 @@ class QidiPlatform(KlipperPlatform):
         fails) cannot re-fire the clear every poll."""
         if not self.vo_spoolman() or self.sensor is None:
             return (False, None)
-        variables = (
-            getattr(self.printer.lookup_object("save_variables", None), "allVariables", None) or {}
-        )
+        variables = self._save_variables()
         if variables.get("enable_box") == 1:
             return (False, None)
         if not (variables.get("vo_spoolman_spools") or {}).get("slot16"):
@@ -149,14 +157,19 @@ class QidiPlatform(KlipperPlatform):
         self._restore_spent = True
         return (True, "unloaded")
 
-    def clear_assignment(self, label, respond, run_gcode):
+    def clear_assignment(
+        self,
+        label: str,
+        respond: Callable[[str], Any],
+        run_gcode: Callable[[str], Any],
+    ) -> None:
         if self.vo_spoolman():
-            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL=0")
+            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={SLOT} SPOOL=0")
             # VO's sync goes dormant when its last binding clears and leaves
             # the previously active spool in place; null it so nothing books
             # usage against it.
             self.core._set_active_spool(None)
-            respond(f"NFC: {label} de-registered; slot {int(SLOT)} has no spool")
+            respond(f"NFC: {label} de-registered; slot {SLOT} has no spool")
             return
         KlipperPlatform.clear_assignment(self, label, respond, run_gcode)
 
@@ -166,13 +179,21 @@ class QidiPlatform(KlipperPlatform):
     def slot_word(self, slots):
         return "external spool"
 
-    def status_lines(self):
+    def status_lines(self) -> list[str]:
         lines = KlipperPlatform.status_lines(self)
         if self.filament_id is not None:
-            lines.append(f"External spool (slot {int(SLOT)}): QIDI {self.filament_id}")
+            lines.append(f"External spool (slot {SLOT}): QIDI {self.filament_id}")
         return lines
 
-    def assign(self, scan, slot_number, slots, label, respond, run_gcode):
+    def assign(
+        self,
+        scan: Scan,
+        slot_number: int,
+        slots: dict[str, Any],
+        label: str,
+        respond: Callable[[str], Any],
+        run_gcode: Callable[[str], Any],
+    ) -> None:
         core = self.core
         spool = scan.spool
         material = scan.material() or ""
@@ -183,16 +204,14 @@ class QidiPlatform(KlipperPlatform):
         core._write_lane_data(1, core._lane_info(scan, material or None, color or None))
         self.filament_id = self.qidi_id(scan)
         if self.filament_id is None:
-            respond(
-                f"NFC: no QIDI filament ID for {scan.title()}; slot {int(SLOT)} keeps its filament"
-            )
+            respond(f"NFC: no QIDI filament ID for {scan.title()}; slot {SLOT} keeps its filament")
         else:
             run_gcode(f"SAVE_VARIABLE VARIABLE=filament_slot16 VALUE='\"{self.filament_id}\"'")
             if color:
                 run_gcode(f"SAVE_VARIABLE VARIABLE=color_slot16 VALUE=\"['{color}']\"")
         if spool is not None:
             if self.vo_spoolman():
-                run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL={int(spool['id'])}")
+                run_gcode(f"VO_SPOOLMAN_SLOT SLOT={SLOT} SPOOL={int(spool['id'])}")
             else:
                 core._set_active_spool(spool["id"])
             if (
@@ -205,7 +224,7 @@ class QidiPlatform(KlipperPlatform):
             respond(f"NFC: {label} now has {scan.title()} (Spoolman spool {int(spool['id'])})")
             return
         if self.vo_spoolman():
-            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={int(SLOT)} SPOOL=0")
+            run_gcode(f"VO_SPOOLMAN_SLOT SLOT={SLOT} SPOOL=0")
             respond(
                 f"NFC: {label} now has {scan.title()}; not in Spoolman, so slot {SLOT} has no spool"
             )

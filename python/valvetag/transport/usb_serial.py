@@ -12,9 +12,12 @@ Reads ask for one packet at a time: usbfs drops what a bulk transfer had
 received when it times out, and a transfer for one packet completes as
 soon as that packet arrives."""
 
-# The usbfs control-transfer fields are None until the interface is
-# claimed and after release; every use below is behind an open() guard.
-# pyright: reportOptionalMemberAccess=false
+# The handle, interface and endpoint fields are None before open() and
+# after close(); every use below runs on an open port, so the call sites
+# skip the Optional checks.
+# pyright: reportOptionalMemberAccess=false, reportArgumentType=false
+
+from __future__ import annotations
 
 import contextlib
 import os
@@ -22,7 +25,7 @@ import struct
 import time
 
 from . import usbfs
-from .serial_port import SerialError
+from .serial_port import SerialError, SerialPort, read_exact
 
 PREFIX = "usb:"
 
@@ -61,7 +64,7 @@ VENDOR_IFACE_OUT = 0x41  # vendor request to an interface (CP210x)
 CLASS_IFACE_OUT = 0x21
 
 
-def _bound(device, number):
+def _bound(device: usbfs.UsbDevice, number: int) -> bool:
     """True when a kernel driver serves interface number."""
     # Interface directories are <device>:<configuration>.<interface>.
     name = os.path.basename(device.sysfs_path)
@@ -75,7 +78,7 @@ def _bound(device, number):
     return False
 
 
-def chip_of(device):
+def chip_of(device: usbfs.UsbDevice) -> tuple[str, usbfs.UsbInterface] | None:
     """("ch341" | "cp210x" | "acm", data interface) or None."""
     for iface in device.interfaces:
         if (
@@ -96,18 +99,18 @@ def chip_of(device):
     return None
 
 
-def _comm_interface(device):
+def _comm_interface(device: usbfs.UsbDevice) -> usbfs.UsbInterface | None:
     for iface in device.interfaces:
         if iface.cls == CLASS_CDC:
             return iface
     return None
 
 
-def port_name(device):
+def port_name(device: usbfs.UsbDevice) -> str:
     return PREFIX + os.path.basename(device.sysfs_path)
 
 
-def usb_ports():
+def usb_ports() -> list[tuple[str, str, str, str]]:
     """[(path, vid, pid, product)] of serial chips no kernel driver serves,
     like serial_port.usb_serial_ports()."""
     ports = []
@@ -119,7 +122,7 @@ def usb_ports():
     return ports
 
 
-def find_device(path):
+def find_device(path: str) -> usbfs.UsbDevice | None:
     """The device for usb:<sysfs name> or usb:<vid>:<pid>."""
     want = path[len(PREFIX) :].lower()
     for device in usbfs.list_devices():
@@ -128,11 +131,11 @@ def find_device(path):
     return None
 
 
-def ch341_divisor(baud):
+def ch341_divisor(baud: int) -> int:
     """Prescaler/divisor register value, as ch341_get_divisor() computes it
     (0xCC03 for 115200)."""
 
-    def clk_div(ps, fact):
+    def clk_div(ps: int, fact: int) -> int:
         return 1 << (12 - 3 * ps - fact)
 
     min_rates = [CH341_CLKRATE // (clk_div(ps, 1) * 512) for ps in range(4)]
@@ -163,18 +166,18 @@ def ch341_divisor(baud):
 
 
 class UsbSerialPort:
-    def __init__(self, path, baud=115200):
+    def __init__(self, path: str, baud: int = 115200) -> None:
         self.path = path
         self.baud = baud
-        self.handle = None
-        self.chip = None
-        self.iface = None
-        self.ep_in = None
-        self.ep_out = None
-        self.packet = 64
-        self._buffer = b""
+        self.handle: usbfs.UsbHandle | None = None
+        self.chip: str | None = None
+        self.iface: usbfs.UsbInterface | None = None
+        self.ep_in: int | None = None
+        self.ep_out: int | None = None
+        self.packet: int = 64
+        self._buffer: bytes = b""
 
-    def open(self):
+    def open(self) -> None:
         device = find_device(self.path)
         if device is None:
             raise SerialError(f"{self.path}: no such USB device")
@@ -211,7 +214,7 @@ class UsbSerialPort:
     # DTR and RTS stay low, as SerialPort keeps them: some PN532 boards
     # wire them to reset or power, and on the ESP32 they reset the chip.
 
-    def _setup_ch341(self, device):
+    def _setup_ch341(self, device: usbfs.UsbDevice) -> None:
         version = self.handle.control(VENDOR_IN, CH341_REQ_READ_VERSION, 0, 0, 2)
         self.handle.control(VENDOR_OUT, CH341_REQ_SERIAL_INIT, 0, 0, b"")
         value = ch341_divisor(self.baud)
@@ -225,7 +228,7 @@ class UsbSerialPort:
         # Modem lines are active low: 0xFF is DTR and RTS off.
         self.handle.control(VENDOR_OUT, CH341_REQ_MODEM_CTRL, 0xFF, 0, b"")
 
-    def _setup_cp210x(self, device):
+    def _setup_cp210x(self, device: usbfs.UsbDevice) -> None:
         n = self.iface.number
         self.handle.control(VENDOR_IFACE_OUT, CP210X_IFC_ENABLE, 1, n, b"")
         self.handle.control(
@@ -234,7 +237,7 @@ class UsbSerialPort:
         self.handle.control(VENDOR_IFACE_OUT, CP210X_SET_LINE_CTL, CP210X_LINE_8N1, n, b"")
         self.handle.control(VENDOR_IFACE_OUT, CP210X_SET_MHS, CP210X_MHS_LOW, n, b"")
 
-    def _setup_acm(self, device):
+    def _setup_acm(self, device: usbfs.UsbDevice) -> None:
         comm = _comm_interface(device)
         n = comm.number if comm is not None else self.iface.number
         # Native USB serial ignores these; USB-UART chips (CH9102) need them.
@@ -246,7 +249,7 @@ class UsbSerialPort:
         except usbfs.UsbError:
             pass
 
-    def close(self):
+    def close(self) -> None:
         if self.handle is not None:
             if self.chip == "cp210x" and self.iface is not None:
                 with contextlib.suppress(usbfs.UsbError):
@@ -257,14 +260,12 @@ class UsbSerialPort:
             self.handle = None
         self._buffer = b""
 
-    def _error(self, exc):
-        if isinstance(exc, usbfs.UsbError) and (
-            "No such device" in str(exc) or "o such file" in str(exc)
-        ):
+    def _error(self, exc: usbfs.UsbError) -> SerialError:
+        if "No such device" in str(exc) or "o such file" in str(exc):
             return SerialError(f"{self.path}: device disconnected")
         return SerialError(f"{self.path}: {exc}")
 
-    def write(self, data, timeout=1.0):
+    def write(self, data: bytes, timeout: float = 1.0) -> None:
         deadline = time.monotonic() + timeout
         data = bytes(data)
         while data:
@@ -281,7 +282,7 @@ class UsbSerialPort:
                 raise self._error(exc) from exc
             data = data[count:]
 
-    def _packet(self, timeout):
+    def _packet(self, timeout: float) -> bytes:
         """One packet, or b"" when none came within timeout."""
         # usbfs takes 0 ms as "wait forever".
         try:
@@ -291,7 +292,7 @@ class UsbSerialPort:
         except usbfs.UsbError as exc:
             raise self._error(exc) from exc
 
-    def read(self, size, timeout):
+    def read(self, size: int, timeout: float) -> bytes:
         """Up to size bytes, waiting at most timeout for the first ones."""
         if not self._buffer:
             deadline = time.monotonic() + max(0.0, timeout)
@@ -303,17 +304,10 @@ class UsbSerialPort:
         data, self._buffer = self._buffer[:size], self._buffer[size:]
         return data
 
-    def read_exact(self, size, timeout):
-        deadline = time.monotonic() + timeout
-        buf = bytearray()
-        while len(buf) < size:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            buf += self.read(size - len(buf), remaining)
-        return bytes(buf)
+    def read_exact(self, size: int, timeout: float) -> bytes:
+        return read_exact(self.read, size, timeout)
 
-    def flush_input(self):
+    def flush_input(self) -> None:
         self._buffer = b""
         if self.chip == "cp210x":
             with contextlib.suppress(usbfs.UsbError):
@@ -324,14 +318,12 @@ class UsbSerialPort:
                 break
 
 
-def is_usb_path(path):
+def is_usb_path(path: str) -> bool:
     return str(path).startswith(PREFIX)
 
 
-def make_port(path, baud=115200):
+def make_port(path: str, baud: int = 115200) -> SerialPort | UsbSerialPort:
     """A SerialPort for a tty, a UsbSerialPort for usb:<port>."""
     if is_usb_path(path):
         return UsbSerialPort(path, baud)
-    from .serial_port import SerialPort
-
     return SerialPort(path, baud)

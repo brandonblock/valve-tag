@@ -220,9 +220,9 @@ def build_additions(
     listing materials with no sane template.
     """
     templates = {
-        catalog[name]["type"].upper(): name
-        for name in catalog
-        if catalog[name].get("filament_vendor") == "Generic"
+        entry["type"].upper(): name
+        for name, entry in catalog.items()
+        if entry.get("filament_vendor") == "Generic"
     }
     representable = {e.get("type", "").upper() for e in catalog.values()}
     covered = {
@@ -426,7 +426,7 @@ def main() -> None:
                 "existing": len(catalogs[primary]),
                 "additions": sorted(additions),
                 "skipped": skipped,
-                "renames": ["{} -> {}".format(*r) for r in renames],
+                "renames": [f"{old} -> {new}" for old, new in renames],
                 "targets": paths,
                 "wrote": args.out,
             },

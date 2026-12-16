@@ -5,16 +5,21 @@ OpenSpool, OpenTag3D and SpoolEase are adapted from OpenRFID
 (https://github.com/suchmememanyskill/OpenRFID, GPL-3.0). OpenPrintTag
 follows Prusa's specification (https://specs.openprinttag.org)."""
 
+from __future__ import annotations
+
 import contextlib
 import datetime
 import json
 import os
 import re
 import urllib.parse
+from collections.abc import Iterator
+from typing import Any
 
-from ..tag import Filament, normalize_color
+from ..tag import Filament, Tag, normalize_color
 from . import cbor
 from .materials import normalize
+from .ndef import NdefRecord
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
@@ -39,21 +44,21 @@ MATERIAL_DEFAULTS = {
 }
 
 
-def _int(value, default=None):
+def _int(value: Any, default: int | None = None) -> int | None:
     try:
         return int(float(value))
     except (TypeError, ValueError):
         return default
 
 
-def _float(value, default=None):
+def _float(value: Any, default: float | None = None) -> float | None:
     try:
         return float(value)
     except (TypeError, ValueError):
         return default
 
 
-def _with_defaults(filament):
+def _with_defaults(filament: Filament) -> Filament:
     defaults = MATERIAL_DEFAULTS.get(filament.material or "")
     if defaults:
         bed, dry_temp, dry_time = defaults
@@ -66,24 +71,32 @@ def _with_defaults(filament):
 # --- OpenSpool -------------------------------------------------------------
 
 
-def decode_openspool(tag, records, settings):
+def _protocol(data: dict[str, Any]) -> str:
+    return str(data.get("protocol", "")).lower()
+
+
+def _mime_records(records: list[NdefRecord], mime: str) -> Iterator[NdefRecord]:
+    return (record for record in records if record.mime == mime)
+
+
+def decode_openspool(
+    tag: Tag, records: list[NdefRecord], settings: dict[str, Any]
+) -> Filament | None:
     """NDEF application/json with "protocol": "openspool"."""
-    for record in records:
-        if record.mime != "application/json":
-            continue
+    for record in _mime_records(records, "application/json"):
         try:
             data = json.loads(record.payload.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             continue
-        if not isinstance(data, dict) or str(data.get("protocol", "")).lower() != "openspool":
+        if not isinstance(data, dict) or _protocol(data) != "openspool":
             continue
-        material, modifiers = normalize(
-            data.get("type") or "PLA", [data["subtype"]] if data.get("subtype") else []
-        )
-        alpha = _int(data.get("alpha"), None)
-        if isinstance(data.get("alpha"), str):
+        raw_alpha = data.get("alpha")
+        subtype = data.get("subtype")
+        material, modifiers = normalize(data.get("type") or "PLA", [subtype] if subtype else [])
+        alpha = _int(raw_alpha)
+        if isinstance(raw_alpha, str):
             try:
-                alpha = int(data["alpha"], 16)
+                alpha = int(raw_alpha, 16)
             except ValueError:
                 alpha = None
         return _with_defaults(
@@ -109,18 +122,23 @@ def decode_openspool(tag, records, settings):
 # --- OpenTag3D -------------------------------------------------------------
 
 OPENTAG3D_MIME = "application/opentag3d"
-_OPENTAG3D_SCHEMA = None
+_OPENTAG3D_SCHEMA: dict[str, Any] | None = None
 
 
-def _opentag3d_schema():
+def _opentag3d_schema() -> dict[str, Any]:
     global _OPENTAG3D_SCHEMA
     if _OPENTAG3D_SCHEMA is None:
         with open(os.path.join(DATA_DIR, "opentag3d_v2.json"), encoding="utf-8") as handle:
-            _OPENTAG3D_SCHEMA = json.load(handle)
+            schema: dict[str, Any] = json.load(handle)
+            _OPENTAG3D_SCHEMA = schema
     return _OPENTAG3D_SCHEMA
 
 
-def _opentag3d_fields(payload, schema):
+def _zstring(raw: bytes) -> str:
+    return raw.split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
+
+
+def _opentag3d_fields(payload: bytes, schema: dict[str, Any]) -> dict[str, Any]:
     values = {}
     for field in schema["core"]["fields"]:
         start = int(field["start"], 16)
@@ -130,7 +148,7 @@ def _opentag3d_fields(payload, schema):
         if kind == "int":
             value = int.from_bytes(raw, "big") * field.get("scaling", 1)
         elif kind in ("utf8", "ascii"):
-            value = raw.split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
+            value = _zstring(raw)
         elif kind == "rgba":
             value = bytes(raw)
         elif kind == "date":
@@ -146,15 +164,17 @@ def _opentag3d_fields(payload, schema):
     return values
 
 
-def decode_opentag3d(tag, records, settings):
-    for record in records:
-        if record.mime != OPENTAG3D_MIME or len(record.payload) < 2:
+def decode_opentag3d(
+    tag: Tag, records: list[NdefRecord], settings: dict[str, Any]
+) -> Filament | None:
+    for record in _mime_records(records, OPENTAG3D_MIME):
+        if len(record.payload) < 2:
             continue
         payload = record.payload
         version = int.from_bytes(payload[:2], "big")
         if version >= 2000:
             d = _opentag3d_fields(payload, _opentag3d_schema())
-            colors = [d[f"color_{int(i)}"] for i in range(1, 5)]
+            colors = [d[f"color_{i}"] for i in range(1, 5)]
             material, modifiers = normalize(
                 d["material"], [d["material_mod"]] if d["material_mod"] else []
             )
@@ -179,8 +199,8 @@ def decode_opentag3d(tag, records, settings):
             )
         if version >= 0x000C and len(payload) >= 0x64:
             # Pre-2.0 layout (spec 0.012), as nfc2klipper reads it.
-            def text(a, b, payload=payload):
-                return payload[a:b].split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
+            def text(a: int, b: int, payload: bytes = payload) -> str:
+                return _zstring(payload[a:b])
 
             material, modifiers = normalize(
                 text(0x02, 0x07), [text(0x07, 0x0C)] if text(0x07, 0x0C) else []
@@ -252,16 +272,16 @@ OPT_MATERIAL_TYPES = [
 ]
 
 
-def _opt_color(value):
+def _opt_color(value: Any) -> tuple[str | None, int]:
     if isinstance(value, bytes) and len(value) >= 3:
         return value[:3].hex(), value[3] if len(value) > 3 else 0xFF
     return None, 0xFF
 
 
-def decode_openprinttag(tag, records, settings):
-    for record in records:
-        if record.mime != OPENPRINTTAG_MIME:
-            continue
+def decode_openprinttag(
+    tag: Tag, records: list[NdefRecord], settings: dict[str, Any]
+) -> Filament | None:
+    for record in _mime_records(records, OPENPRINTTAG_MIME):
         payload = record.payload
         try:
             meta, meta_end = cbor.decode(payload, 0)
@@ -278,6 +298,9 @@ def decode_openprinttag(tag, records, settings):
             continue
         if not isinstance(main, dict):
             continue
+        # cbor.decode can return a non-map CBOR value; normalize to {}.
+        if not isinstance(aux, dict):
+            aux = {}
         material = main.get(52)
         material_type = main.get(9)
         if (
@@ -290,7 +313,7 @@ def decode_openprinttag(tag, records, settings):
         color, alpha = _opt_color(main.get(19))
         extra = [c for c in (_opt_color(main.get(k))[0] for k in range(20, 25)) if c]
         weight = main.get(17) or main.get(16)
-        consumed = aux.get(0) if isinstance(aux, dict) else None
+        consumed = aux.get(0)
         if weight and isinstance(consumed, (int, float)):
             weight = max(0, weight - consumed)
         made = main.get(14)
@@ -302,7 +325,7 @@ def decode_openprinttag(tag, records, settings):
         instance = main.get(0)
         # LaneTag writes the Spoolman spool into aux: {2: "spoolman", 65400: id}.
         spool_id = None
-        if isinstance(aux, dict) and aux.get(2) == "spoolman":
+        if aux.get(2) == "spoolman":
             spool_id = _int(aux.get(65400))
         return _with_defaults(
             Filament(
@@ -334,7 +357,9 @@ def decode_openprinttag(tag, records, settings):
 SPOOLEASE_ALIASES = {"ABS-S": "ABS", "PA-S": "PA", "PLA-S": "PLA", "TPU-AMS": "TPU"}
 
 
-def decode_spoolease(tag, records, settings):
+def decode_spoolease(
+    tag: Tag, records: list[NdefRecord], settings: dict[str, Any]
+) -> Filament | None:
     """URI records https://tag.spoolease.io/S1?M=PLA&CC=FF0000FF&..."""
     for record in records:
         if not record.is_uri():
@@ -349,17 +374,20 @@ def decode_spoolease(tag, records, settings):
             key, _, value = part.partition("=")
             query.setdefault(urllib.parse.unquote_plus(key), urllib.parse.unquote_plus(value))
 
-        def get(key, default=None, query=query):
+        # Values are decoded URI query components (external data), and the
+        # callers that pass a default rely on it at runtime, so the lookup
+        # erases to Any rather than str | None.
+        def get(key: str, default: str | None = None, query: dict[str, str] = query) -> Any:
             return query.get(key) or default
 
-        raw = str(get("M", "PLA")).upper()
+        raw = get("M", "PLA").upper()
         material, modifiers = normalize(
             SPOOLEASE_ALIASES.get(raw, raw), [get("MS")] if get("MS") else []
         )
-        colors = [c for c in str(get("CC", "FFFFFFFF")).split(";") if c.strip()]
+        colors = [c for c in get("CC", "FFFFFFFF").split(";") if c.strip()]
         alpha = 0xFF
-        if colors and len(colors[0].strip().lstrip("#")) == 8:
-            alpha = int(colors[0].strip().lstrip("#")[6:], 16)
+        if colors and len(hex8 := colors[0].strip().lstrip("#")) == 8:
+            alpha = int(hex8[6:], 16)
         return _with_defaults(
             Filament(
                 "SpoolEase",
@@ -383,7 +411,9 @@ _SPOOLMAN_URL = re.compile(r"(?:web\+spoolman:s-|/spool/show/)(\d+)", re.I)
 _SPOOLMAN_FILAMENT_URL = re.compile(r"(?:web\+spoolman:f-|/filament/show/)(\d+)", re.I)
 
 
-def decode_spoolman(tag, records, settings):
+def decode_spoolman(
+    tag: Tag, records: list[NdefRecord], settings: dict[str, Any]
+) -> Filament | None:
     """Tags that name a Spoolman spool:
     - nfc2klipper text records "SPOOL:23\\nFILAMENT:14"
     - Spoolman QR/label links "web+spoolman:s-23" or ".../spool/show/23"
@@ -420,7 +450,7 @@ _TEXT_FORMAT = re.compile(
 )
 
 
-def decode_text(tag, records, settings):
+def decode_text(tag: Tag, records: list[NdefRecord], settings: dict[str, Any]) -> Filament | None:
     """Simple text tags: a material and a color, as quick DIY tags carry
     them; also a JSON object with material/type and color/color_hex keys."""
     for record in records:
@@ -432,7 +462,7 @@ def decode_text(tag, records, settings):
                 data = json.loads(text)
             except ValueError:
                 data = None
-            if isinstance(data, dict) and str(data.get("protocol", "")).lower() != "openspool":
+            if isinstance(data, dict) and _protocol(data) != "openspool":
                 material = data.get("material") or data.get("type")
                 color = data.get("color_hex") or data.get("color")
                 if material and normalize_color(color):

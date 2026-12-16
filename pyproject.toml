@@ -18,32 +18,14 @@ testpaths = ["tests"]
 pythonpath = ["python", "tests", "."]
 addopts = "-q"
 
-# The frozen set: upstream-derived files kept byte-identical to
-# DIEHARDave/lanetag-klipper so upstream cherry-picks apply verbatim.
-# Refactoring a function in one of these unfreezes it: remove it from both
-# exclusion lists and bring the whole file to format + lint + type
-# cleanliness in the same change. UPSTREAM.md records every unfreeze.
+# The fork owns every file: fully hinted, gate-checked, diverged from
+# upstream by design. Upstream commits land through tools/upstream_pick.py
+# (patch + rewrite map + 3-way), not byte-identity; UPSTREAM.md records the
+# policy. docs/logo/make_logo.py stays excluded (asset generator).
 [tool.ruff]
 line-length = 100
 target-version = "py38"
-extend-exclude = [
-    "docs/logo/make_logo.py",
-    "tools/nfc_scan.py",
-    "python/valvetag/lane_tags.py",
-    "python/valvetag/tag.py",
-    "python/valvetag/tag_writer.py",
-    "python/valvetag/decoders/__init__.py",
-    "python/valvetag/decoders/cbor.py",
-    "python/valvetag/decoders/materials.py",
-    "python/valvetag/decoders/ndef.py",
-    "python/valvetag/decoders/vendors.py",
-    "python/valvetag/readers",
-    "tests/helpers.py",
-    "tests/test_decoders.py",
-    "tests/test_lane_tags.py",
-    "tests/test_tag_writer.py",
-    "tests/vectors",
-]
+extend-exclude = ["docs/logo/make_logo.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
@@ -54,21 +36,4 @@ typeCheckingMode = "basic"
 # the suppression site: test doubles (tests/*), the usbfs control-transfer
 # idiom (transport/*), and one excluded-module attribute (klipper_plugin).
 executionEnvironments = [{ root = ".", extraPaths = ["python", "tests"] }]
-exclude = [
-    "docs/logo/make_logo.py",
-    "tools/nfc_scan.py",
-    "python/valvetag/lane_tags.py",
-    "python/valvetag/tag.py",
-    "python/valvetag/tag_writer.py",
-    "python/valvetag/decoders/__init__.py",
-    "python/valvetag/decoders/cbor.py",
-    "python/valvetag/decoders/materials.py",
-    "python/valvetag/decoders/ndef.py",
-    "python/valvetag/decoders/vendors.py",
-    "python/valvetag/readers",
-    "tests/helpers.py",
-    "tests/test_decoders.py",
-    "tests/test_lane_tags.py",
-    "tests/test_tag_writer.py",
-    "tests/vectors",
-]
+exclude = ["docs/logo/make_logo.py", "tests/vectors"]

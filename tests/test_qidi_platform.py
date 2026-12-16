@@ -58,7 +58,7 @@ class QidiPlatformTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
         return path
 
-    def make_plugin(self, options=None, vo=False, save_values=None):
+    def make_plugin(self, options=None, vo=False, save_values=None, bind_card_uid=True):
         gcode, webhooks = base.FakeGcode(), base.FakeWebhooks()
         objects = {
             "gcode": gcode,
@@ -75,6 +75,7 @@ class QidiPlatformTest(unittest.TestCase):
         )
         plugin = klipper_plugin.load_config(base.FakeConfig(printer, options), "qidi")
         plugin.platform.ready()
+        plugin.bind_card_uid = bind_card_uid
         return plugin, gcode, webhooks
 
     def spool_scan(self, plugin, spool_id=20, vendor="Snapmaker", material="PLA", extra=None):
@@ -125,8 +126,7 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertIn("external spool", gcode.info[-1])
 
     def test_spool_extra_field_wins(self):
-        plugin, gcode, _ = self.make_plugin()
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
         self.assertEqual(
             plugin._handle_scan(self.spool_scan(plugin, extra={"qidi_filament_id": "QFB91"})),
             "assigned",
@@ -140,28 +140,24 @@ class QidiPlatformTest(unittest.TestCase):
         )
 
     def test_exact_vendor_and_material(self):
-        plugin, gcode, _ = self.make_plugin()
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin, vendor="QIDI")), "assigned")
         self.assertIn("VALUE='\"QFA00\"'", self.slot_id_script(gcode)[0])
 
     def test_generic_fallback_for_a_foreign_vendor(self):
-        plugin, gcode, _ = self.make_plugin()
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin)), "assigned")
         self.assertIn("VALUE='\"QFA90\"'", self.slot_id_script(gcode)[0])
 
     def test_decorated_materials_reach_the_generic_entry(self):
         for material, expected in (("PLA SILK", "QFA90"), ("PLA+", "QFA90"), ("PCTG-CF", "QTG90")):
-            plugin, gcode, _ = self.make_plugin()
-            plugin.bind_card_uid = False
+            plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
             scan = self.spool_scan(plugin, material=material)
             self.assertEqual(plugin._handle_scan(scan), "assigned", material)
             self.assertIn(f"VALUE='\"{expected}\"'", self.slot_id_script(gcode)[0], material)
 
     def test_unknown_material_warns_and_keeps_slot_16(self):
-        plugin, gcode, webhooks = self.make_plugin()
-        plugin.bind_card_uid = False
+        plugin, gcode, webhooks = self.make_plugin(bind_card_uid=False)
         scan = self.spool_scan(plugin, material="ABS-X69")
         self.assertEqual(plugin._handle_scan(scan), "assigned")
         self.assertEqual(self.slot_id_script(gcode), [])
@@ -169,14 +165,16 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertEqual(webhooks.calls, [("spoolman_set_active_spool", {"spool_id": 20})])
 
     def test_missing_catalog_keeps_slot_16(self):
-        plugin, gcode, _ = self.make_plugin({"filament_db": "/nonexistent/filament-0.4.json"})
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(
+            {"filament_db": "/nonexistent/filament-0.4.json"}, bind_card_uid=False
+        )
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin)), "assigned")
         self.assertEqual(self.slot_id_script(gcode), [])
 
     def test_extra_field_needs_no_catalog(self):
-        plugin, gcode, _ = self.make_plugin({"filament_db": "/nonexistent/filament-0.4.json"})
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(
+            {"filament_db": "/nonexistent/filament-0.4.json"}, bind_card_uid=False
+        )
         scan = self.spool_scan(plugin, extra={"qidi_filament_id": "QFB91"})
         self.assertEqual(plugin._handle_scan(scan), "assigned")
         self.assertIn(
@@ -184,8 +182,7 @@ class QidiPlatformTest(unittest.TestCase):
         )
 
     def test_vo_spoolman_takes_the_binding(self):
-        plugin, gcode, webhooks = self.make_plugin(vo=True)
-        plugin.bind_card_uid = False
+        plugin, gcode, webhooks = self.make_plugin(vo=True, bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin)), "assigned")
         self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=20", gcode.scripts)
         self.assertEqual(webhooks.calls, [])
@@ -209,14 +206,12 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertEqual(plugin.platform.slot_word(slots), "external spool")
 
     def test_status_lines_name_the_qidi_id(self):
-        plugin, _, _ = self.make_plugin()
-        plugin.bind_card_uid = False
+        plugin, _, _ = self.make_plugin(bind_card_uid=False)
         plugin._handle_scan(self.spool_scan(plugin, vendor="QIDI"))
         self.assertIn("External spool (slot 16): QIDI QFA00", plugin.platform.status_lines())
 
     def test_nfc_clear_deregisters_through_vo(self):
-        plugin, gcode, webhooks = self.make_plugin(vo=True)
-        plugin.bind_card_uid = False
+        plugin, gcode, webhooks = self.make_plugin(vo=True, bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin)), "assigned")
         self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=20", gcode.scripts)
         self.assertTrue(plugin.assigned)
@@ -226,8 +221,9 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertFalse(plugin.assigned)
 
     def test_out_of_band_preset_edit_is_flagged(self):
-        plugin, _, _ = self.make_plugin(vo=True, save_values={"filament_slot16": "'QFA90'"})
-        plugin.bind_card_uid = False
+        plugin, _, _ = self.make_plugin(
+            vo=True, save_values={"filament_slot16": "'QFA90'"}, bind_card_uid=False
+        )
         plugin._handle_scan(self.spool_scan(plugin))
         self.assertIsNone(plugin.platform.state_event(True))
         variables = plugin.printer.objects["save_variables"].allVariables
@@ -237,9 +233,8 @@ class QidiPlatformTest(unittest.TestCase):
 
     def test_lifecycle_check_clears_on_the_edit(self):
         plugin, gcode, webhooks = self.make_plugin(
-            vo=True, save_values={"filament_slot16": "'QFA90'"}
+            vo=True, save_values={"filament_slot16": "'QFA90'"}, bind_card_uid=False
         )
-        plugin.bind_card_uid = False
         plugin._handle_scan(self.spool_scan(plugin))
         variables = plugin.printer.objects["save_variables"].allVariables
         variables["filament_slot16"] = "'QFG91'"
@@ -250,8 +245,9 @@ class QidiPlatformTest(unittest.TestCase):
     def test_no_id_scan_does_not_flag_a_saved_preset(self):
         # The scan wrote no slot 16 ID, so a stale saved ID is not the
         # plugin's preset to judge.
-        plugin, _, _ = self.make_plugin(vo=True, save_values={"filament_slot16": "'QFA90'"})
-        plugin.bind_card_uid = False
+        plugin, _, _ = self.make_plugin(
+            vo=True, save_values={"filament_slot16": "'QFA90'"}, bind_card_uid=False
+        )
         self.assertEqual(
             plugin._handle_scan(self.spool_scan(plugin, material="ABS-X69")), "assigned"
         )
@@ -259,8 +255,9 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertIsNone(plugin.platform.state_event(True))
 
     def test_lifecycle_check_ignores_a_stale_preset_without_an_id(self):
-        plugin, gcode, _ = self.make_plugin(vo=True, save_values={"filament_slot16": "'QFA90'"})
-        plugin.bind_card_uid = False
+        plugin, gcode, _ = self.make_plugin(
+            vo=True, save_values={"filament_slot16": "'QFA90'"}, bind_card_uid=False
+        )
         plugin._handle_scan(self.spool_scan(plugin, material="ABS-X69"))
         self.assertTrue(plugin.assigned)
         plugin._lifecycle_check()
@@ -274,9 +271,8 @@ class QidiPlatformTest(unittest.TestCase):
 
     def make_restart_plugin(self, save_values, loaded=True):
         plugin, gcode, webhooks = self.make_plugin(vo=True, save_values=save_values)
-        sensor = plugin.printer.objects["filament_switch_sensor filament_switch_sensor"]
         if not loaded:
-            sensor.runout_helper = type("H", (), {"filament_present": False})()
+            self.unload(plugin)
         return plugin, gcode, webhooks
 
     def unload(self, plugin):

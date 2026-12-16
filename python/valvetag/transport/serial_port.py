@@ -5,8 +5,10 @@ bridges (CH340, CP210x, PL2303, FTDI) and CDC-ACM devices appear as
 common ones."""
 
 # The fd is None before open() and after close(); every use below runs on
-# an open port, so the termios/select call sites skip the Optional check.
+# an open port, so the termios/select/os call sites skip the Optional check.
 # pyright: reportArgumentType=false
+
+from __future__ import annotations
 
 import contextlib
 import errno
@@ -17,19 +19,32 @@ import select
 import struct
 import termios
 import time
+from collections.abc import Callable
 
 
 class SerialError(IOError):
     pass
 
 
+def read_exact(read: Callable[[int, float], bytes], size: int, timeout: float) -> bytes:
+    """Exactly size bytes through the bound read callable, or fewer on timeout."""
+    deadline = time.monotonic() + timeout
+    buf = bytearray()
+    while len(buf) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        buf += read(size - len(buf), remaining)
+    return bytes(buf)
+
+
 class SerialPort:
-    def __init__(self, path, baud=115200):
+    def __init__(self, path: str, baud: int = 115200) -> None:
         self.path = path
         self.baud = baud
-        self.fd = None
+        self.fd: int | None = None
 
-    def open(self):
+    def open(self) -> None:
         speed = getattr(termios, f"B{int(self.baud)}", None)
         if speed is None:
             raise SerialError(f"unsupported baud rate {int(self.baud)}")
@@ -70,13 +85,13 @@ class SerialPort:
             raise SerialError(f"{self.path}: {exc}") from exc
         self.fd = fd
 
-    def close(self):
+    def close(self) -> None:
         if self.fd is not None:
             with contextlib.suppress(OSError):
                 os.close(self.fd)
             self.fd = None
 
-    def write(self, data, timeout=1.0):
+    def write(self, data: bytes, timeout: float = 1.0) -> None:
         deadline = time.monotonic() + timeout
         view = memoryview(bytes(data))
         while view:
@@ -94,7 +109,7 @@ class SerialPort:
                 raise SerialError(f"{self.path}: {exc.strerror}") from exc
             view = view[count:]
 
-    def read(self, size, timeout):
+    def read(self, size: int, timeout: float) -> bytes:
         """Up to size bytes, waiting at most timeout for the first ones."""
         ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
         if not ready:
@@ -110,21 +125,14 @@ class SerialPort:
             raise SerialError(f"{self.path}: device disconnected")
         return data
 
-    def read_exact(self, size, timeout):
-        deadline = time.monotonic() + timeout
-        buf = bytearray()
-        while len(buf) < size:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            buf += self.read(size - len(buf), remaining)
-        return bytes(buf)
+    def read_exact(self, size: int, timeout: float) -> bytes:
+        return read_exact(self.read, size, timeout)
 
-    def flush_input(self):
+    def flush_input(self) -> None:
         termios.tcflush(self.fd, termios.TCIFLUSH)
 
 
-def usb_serial_ports():
+def usb_serial_ports() -> list[tuple[str, str, str, str]]:
     """[(path, vid, pid, product)] for USB serial ports, from sysfs."""
     ports = []
     for path in sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")):
@@ -143,7 +151,7 @@ def usb_serial_ports():
     return ports
 
 
-def _read_sysfs(directory, name):
+def _read_sysfs(directory: str, name: str) -> str:
     try:
         with open(os.path.join(directory, name)) as handle:
             return handle.read().strip()

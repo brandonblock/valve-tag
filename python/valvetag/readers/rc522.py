@@ -11,13 +11,17 @@ RC522 driver.
 Status: written from the MFRC522 datasheet and not yet run against
 hardware; the bridge firmware is not part of this release."""
 
+from __future__ import annotations
+
+import contextlib
 import logging
 import time
+from collections.abc import Callable
 
 from ..names import LOGGER_NAME
-from ..tag import TECH_ISO14443A
-from .base import CardSession, Reader
-from .bridge import BridgeError
+from ..tag import TECH_ISO14443A, Tag
+from .base import CardSession, KeySet, Reader
+from .bridge import BridgeError, SerialBridge
 
 LOGGER = logging.getLogger(LOGGER_NAME)
 
@@ -53,7 +57,7 @@ IRQ_TIMER = 0x01
 IRQ_IDLE = 0x10
 IRQ_RX = 0x20
 ERR_COLLISION = 0x08
-ERR_FRAME = 0x13            # BufferOvfl, ParityErr, ProtocolErr
+ERR_FRAME = 0x13  # BufferOvfl, ParityErr, ProtocolErr
 STATUS2_CRYPTO1_ON = 0x08
 
 FIFO_SIZE = 64
@@ -69,8 +73,14 @@ SEL_CL1 = 0x93
 CASCADE_TAG = 0x88
 
 # VersionReg values of MFRC522 chips and their common clones.
-VERSIONS = {0x91: "1.0", 0x92: "2.0", 0x88: "FM17522", 0x89: "FM17522E",
-            0xB2: "FM17522", 0x12: "clone"}
+VERSIONS = {
+    0x91: "1.0",
+    0x92: "2.0",
+    0x88: "FM17522",
+    0x89: "FM17522E",
+    0xB2: "FM17522",
+    0x12: "clone",
+}
 
 REMOVAL_MISSES = 2
 
@@ -89,82 +99,82 @@ def crc_a(data):
     return bytes([crc & 0xFF, crc >> 8])
 
 
-class Rc522(object):
+class Rc522:
     """Register access and the chip's Transceive/MFAuthent commands."""
 
-    def __init__(self, transport):
+    def __init__(self, transport: SerialBridge) -> None:
         self.t = transport
 
-    def read_register(self, reg):
+    def read_register(self, reg: int) -> int:
         return self.t.transfer(bytes([0x80 | (reg << 1), 0x00]))[1]
 
-    def write_register(self, reg, data):
+    def write_register(self, reg: int, data: int | bytes) -> None:
         if isinstance(data, int):
             data = bytes([data])
         self.t.transfer(bytes([reg << 1]) + bytes(data))
 
-    def set_bits(self, reg, mask):
+    def set_bits(self, reg: int, mask: int) -> None:
         self.write_register(reg, self.read_register(reg) | mask)
 
-    def clear_bits(self, reg, mask):
+    def clear_bits(self, reg: int, mask: int) -> None:
         self.write_register(reg, self.read_register(reg) & ~mask & 0xFF)
 
-    def read_fifo(self, count):
+    def read_fifo(self, count: int) -> bytes:
         # Each byte clocked out names the register again for the next read.
         if not count:
             return b""
         address = 0x80 | (REG_FIFO_DATA << 1)
         return bytes(self.t.transfer(bytes([address] * count + [0x00]))[1:])
 
-    def set_timeout(self, ms):
+    def set_timeout(self, ms: int) -> None:
         ticks = min(max(ms, 1) * TICKS_PER_MS, 0xFFFF)
         self.write_register(REG_T_RELOAD_H, ticks >> 8)
         self.write_register(REG_T_RELOAD_L, ticks & 0xFF)
 
-    def init(self):
+    def init(self) -> str | None:
         """Reset and configure the chip; its version name, or None when no
         RC522 answers."""
         self.write_register(REG_COMMAND, CMD_SOFT_RESET)
         time.sleep(0.05)
         for _ in range(20):
-            if not self.read_register(REG_COMMAND) & 0x10:   # PowerDown
+            if not self.read_register(REG_COMMAND) & 0x10:  # PowerDown
                 break
             time.sleep(0.005)
         version = self.read_register(REG_VERSION)
         if version not in VERSIONS:
             return None
-        self.write_register(REG_TX_MODE, 0x00)       # 106 kbps, no hardware CRC
+        self.write_register(REG_TX_MODE, 0x00)  # 106 kbps, no hardware CRC
         self.write_register(REG_RX_MODE, 0x00)
         self.write_register(REG_MOD_WIDTH, 0x26)
-        self.write_register(REG_T_MODE, 0x80)        # timer starts when a frame is sent
+        self.write_register(REG_T_MODE, 0x80)  # timer starts when a frame is sent
         self.write_register(REG_T_PRESCALER, TIMER_PRESCALER)
         self.set_timeout(CARD_TIMEOUT_MS)
-        self.write_register(REG_TX_ASK, 0x40)        # 100 % ASK
-        self.write_register(REG_MODE, 0x3D)          # CRC preset 0x6363
-        self.write_register(REG_RF_CFG, 0x70)        # 48 dB receiver gain: best range
+        self.write_register(REG_TX_ASK, 0x40)  # 100 % ASK
+        self.write_register(REG_MODE, 0x3D)  # CRC preset 0x6363
+        self.write_register(REG_RF_CFG, 0x70)  # 48 dB receiver gain: best range
         return VERSIONS[version]
 
-    def antenna(self, on):
+    def antenna(self, on: bool) -> None:
         if on:
             self.set_bits(REG_TX_CONTROL, 0x03)
-            time.sleep(0.005)                       # let the card power up
+            time.sleep(0.005)  # let the card power up
         else:
             self.clear_bits(REG_TX_CONTROL, 0x03)
 
-    def run(self, command, data, tx_bits=0):
+    def run(self, command: int, data: bytes, tx_bits: int = 0) -> tuple[bytes, int]:
         """Run Transceive or MFAuthent. Returns (answer, rx_bits): the bytes
         received and the valid bits of the last one (0: all 8). Raises
         Rc522Error on a timeout, a collision or a framing error."""
         if len(data) > FIFO_SIZE:
             raise Rc522Error("frame too long")
         self.write_register(REG_COMMAND, CMD_IDLE)
-        self.write_register(REG_COM_IRQ, 0x7F)       # clear the interrupt bits
-        self.write_register(REG_FIFO_LEVEL, 0x80)    # flush the FIFO
+        self.write_register(REG_COM_IRQ, 0x7F)  # clear the interrupt bits
+        self.write_register(REG_FIFO_LEVEL, 0x80)  # flush the FIFO
         self.write_register(REG_FIFO_DATA, data)
         self.write_register(REG_BIT_FRAMING, tx_bits & 0x07)
         self.write_register(REG_COMMAND, command)
         if command == CMD_TRANSCEIVE:
-            self.set_bits(REG_BIT_FRAMING, 0x80)     # StartSend
+            self.set_bits(REG_BIT_FRAMING, 0x80)  # StartSend
         # Transceive ends with a received frame; MFAuthent goes idle when
         # done. Either way the timer ends a wait for a card that does not
         # answer; the deadline only ends a wait on a chip that stopped.
@@ -182,7 +192,7 @@ class Rc522(object):
                 raise BridgeError("RC522 stopped answering")
         error = self.read_register(REG_ERROR)
         if error & ERR_FRAME:
-            raise Rc522Error("receive error 0x%02X" % error)
+            raise Rc522Error(f"receive error 0x{error:02X}")
         if command != CMD_TRANSCEIVE:
             return b"", 0
         answer = self.read_fifo(self.read_register(REG_FIFO_LEVEL))
@@ -191,7 +201,7 @@ class Rc522(object):
             raise Rc522Error("collision")
         return answer, rx_bits
 
-    def transceive(self, data):
+    def transceive(self, data: bytes) -> bytes:
         """A frame with CRC_A added; the answer with CRC_A checked and
         removed."""
         frame = bytes(data)
@@ -203,7 +213,7 @@ class Rc522(object):
             raise Rc522Error("CRC error")
         return answer[:-2]
 
-    def mifare_authenticate(self, key, key_b, block, uid4):
+    def mifare_authenticate(self, key: bytes, key_b: bool, block: int, uid4: bytes) -> bool:
         try:
             self.run(CMD_MF_AUTHENT, bytes([0x61 if key_b else 0x60, block]) + key + uid4)
         except Rc522Error:
@@ -211,7 +221,7 @@ class Rc522(object):
         return bool(self.read_register(REG_STATUS2) & STATUS2_CRYPTO1_ON)
 
 
-def activate_iso14443a(chip):
+def activate_iso14443a(chip: Rc522) -> tuple[bytes, bytes, int] | None:
     """(uid, atqa, sak) of the card in the field, or None. WUPA, not REQA:
     it also wakes a card halted by a refused MIFARE authentication."""
     chip.clear_bits(REG_STATUS2, STATUS2_CRYPTO1_ON)
@@ -239,7 +249,7 @@ def activate_iso14443a(chip):
         if len(sak) != 1:
             return None
         sak = sak[0]
-        if sak & 0x04:                     # UID not complete
+        if sak & 0x04:  # UID not complete
             if answer[0] != CASCADE_TAG:
                 return None
             uid += answer[1:4]
@@ -249,21 +259,21 @@ def activate_iso14443a(chip):
 
 
 class Iso14443Session(CardSession):
-    def __init__(self, chip, uid, atqa, sak):
+    def __init__(self, chip: Rc522, uid: bytes, atqa: bytes, sak: int) -> None:
         self.chip = chip
         self.tech = TECH_ISO14443A
         self.uid = uid
         self.atqa = atqa
         self.sak = sak
 
-    def type2_read(self, page):
+    def type2_read(self, page: int) -> bytes | None:
         try:
             data = self.chip.transceive(bytes([0x30, page]))
         except Rc522Error:
             return None
         return data if len(data) >= 16 else None
 
-    def type2_write(self, page, data):
+    def type2_write(self, page: int, data: bytes) -> bool:
         # The answer to a WRITE is a 4-bit ACK (0xA) without CRC.
         frame = bytes([0xA2, page]) + bytes(data[:4])
         try:
@@ -272,13 +282,13 @@ class Iso14443Session(CardSession):
             return False
         return len(answer) >= 1 and rx_bits == 4 and answer[0] & 0x0F == 0x0A
 
-    def mifare_auth(self, block, key, key_b=False):
+    def mifare_auth(self, block: int, key: bytes, key_b: bool = False) -> bool:
         return self.chip.mifare_authenticate(key, key_b, block, self.uid[-4:])
 
-    def mifare_read(self, block):
+    def mifare_read(self, block: int) -> bytes | None:
         return self.type2_read(block)
 
-    def reselect(self):
+    def reselect(self) -> bool:
         found = activate_iso14443a(self.chip)
         return found is not None and found[0] == self.uid
 
@@ -286,34 +296,36 @@ class Iso14443Session(CardSession):
 class Rc522Reader(Reader):
     chip_type = "rc522"
 
-    def __init__(self, transport, keysets_for_uid=None):
+    def __init__(
+        self,
+        transport: SerialBridge,
+        keysets_for_uid: Callable[[bytes], list[KeySet]] | None = None,
+    ) -> None:
         Reader.__init__(self, keysets_for_uid)
         self.transport = transport
         self.chip = Rc522(transport)
         self.name = "RC522"
-        self._present = None
+        self._present: bytes | None = None
         self._misses = 0
 
-    def open(self):
+    def open(self) -> None:
         self.transport.open()
         try:
             version = self.chip.init()
         except BridgeError as exc:
             self.transport.close()
-            raise BridgeError("RC522: %s" % exc)
+            raise BridgeError(f"RC522: {exc}") from exc
         if version is None:
             self.transport.close()
             raise BridgeError("RC522: no RC522 on the bridge")
-        self.name = "RC522 %s via %s" % (version, getattr(self.transport, "path", "bridge"))
+        self.name = f"RC522 {version} via {getattr(self.transport, 'path', 'bridge')}"
 
-    def close(self):
-        try:
+    def close(self) -> None:
+        with contextlib.suppress(Exception):
             self.chip.antenna(False)
-        except Exception:
-            pass
         self.transport.close()
 
-    def poll(self):
+    def poll(self) -> Tag | None:
         # The field is only on while polling: the card starts from scratch
         # each time, and the RC522 stays cool between polls.
         self.chip.antenna(True)
@@ -336,5 +348,5 @@ class Rc522Reader(Reader):
             self.chip.clear_bits(REG_STATUS2, STATUS2_CRYPTO1_ON)
             self.chip.antenna(False)
 
-    def describe(self):
+    def describe(self) -> str:
         return self.name

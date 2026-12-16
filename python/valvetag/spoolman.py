@@ -5,13 +5,17 @@ Tags are matched to spools by UID in Spoolman's own tag list (0.27 and
 later), the spool's "card_uids" extra field (comma-separated hex, the
 convention the SpoolLink-style apps use) or nfc2klipper's "nfc_id" field."""
 
+from __future__ import annotations
+
 import json
 import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any
 
 from .names import LOGGER_NAME
+from .tag import Filament
 
 CARD_UIDS_FIELD = "card_uids"
 NFC_ID_FIELD = "nfc_id"
@@ -46,7 +50,7 @@ class SpoolmanError(IOError):
     pass
 
 
-def normalize_uid(uid):
+def normalize_uid(uid: str) -> str | None:
     text = "".join(ch for ch in str(uid) if ch not in ": -").upper()
     try:
         int(text, 16)
@@ -55,7 +59,7 @@ def normalize_uid(uid):
     return text
 
 
-def _extra_text(spool, field):
+def _extra_text(spool: dict[str, Any], field: str) -> str:
     raw = (spool.get("extra") or {}).get(field) or ""
     try:
         decoded = json.loads(raw)
@@ -66,7 +70,7 @@ def _extra_text(spool, field):
     return str(raw)
 
 
-def linked_uids(spool):
+def linked_uids(spool: dict[str, Any]) -> list[str]:
     """UIDs in Spoolman's own tag list (0.27 and later)."""
     return [
         u
@@ -79,7 +83,7 @@ def linked_uids(spool):
     ]
 
 
-def card_uids(spool):
+def card_uids(spool: dict[str, Any]) -> list[str]:
     """UIDs in the spool's card_uids field only: the one the SpoolLink-style
     apps read, so a UID only in the tag list is not enough there."""
     return [
@@ -87,7 +91,7 @@ def card_uids(spool):
     ]
 
 
-def spool_uids(spool):
+def spool_uids(spool: dict[str, Any]) -> list[str]:
     uids = card_uids(spool)
     uid = normalize_uid(_extra_text(spool, NFC_ID_FIELD))
     if uid:
@@ -95,7 +99,7 @@ def spool_uids(spool):
     return uids + linked_uids(spool)
 
 
-def is_bound(spool, uid):
+def is_bound(spool: dict[str, Any], uid: str) -> bool:
     """uid is in card_uids and, where Spoolman has one, its tag list."""
     return uid in card_uids(spool) and ("tags" not in spool or uid in linked_uids(spool))
 
@@ -108,27 +112,30 @@ TAG_KIND_FORMATS = {
 }
 
 
-def tag_format(kind, filament):
+def tag_format(kind: str, filament: Filament | None) -> str | None:
     """Spoolman's tag "format": the decoder that read it, else the chip family."""
     if filament is not None and filament.fmt and filament.fmt != "Text":
         return filament.fmt.lower()
     return TAG_KIND_FORMATS.get(kind)
 
 
-def spool_title(spool):
+def spool_title(spool: dict[str, Any]) -> str:
     filament = spool.get("filament") or {}
     vendor = (filament.get("vendor") or {}).get("name")
     # Filament names often repeat the vendor or material ("PLA SnapSpeed"),
     # so words already in the title are dropped.
     words = []
+    seen = set()
     for part in (vendor, filament.get("material"), filament.get("name")):
         for word in str(part or "").split():
-            if word.lower() not in (w.lower() for w in words):
+            lowered = word.lower()
+            if lowered not in seen:
+                seen.add(lowered)
                 words.append(word)
     return " ".join(words) or f"spool {spool.get('id')}"
 
 
-def orca_filament_id(spool):
+def orca_filament_id(spool: dict[str, Any]) -> str | None:
     """The OrcaSlicer filament id on the spool's filament, or None. Only a
     string id is used: a number is a Spoolman filament id, and a Bambu "GF"
     code needs Orca's translation table, which the printer does not have."""
@@ -139,7 +146,7 @@ def orca_filament_id(spool):
     return value
 
 
-def spool_color(spool):
+def spool_color(spool: dict[str, Any]) -> str | None:
     filament = spool.get("filament") or {}
     colors = [filament.get("color_hex") or ""]
     colors += str(filament.get("multi_color_hexes") or "").split(",")
@@ -155,10 +162,16 @@ def spool_color(spool):
 
 
 class Spoolman:
-    def __init__(self, moonraker_url):
+    def __init__(self, moonraker_url: str) -> None:
         self.url = moonraker_url.rstrip("/") + "/server/spoolman/proxy"
 
-    def request(self, method, path, query=None, body=None):
+    def request(
+        self,
+        method: str,
+        path: str,
+        query: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> Any:
         payload = {"request_method": method, "path": path, "use_v2_response": True}
         if query:
             payload["query"] = urllib.parse.urlencode(query)
@@ -176,7 +189,7 @@ class Spoolman:
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise SpoolmanError("Moonraker has no [spoolman] section") from exc
-            raise SpoolmanError(f"Moonraker answered HTTP {int(exc.code)}") from exc
+            raise SpoolmanError(f"Moonraker answered HTTP {exc.code}") from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise SpoolmanError(f"Moonraker unreachable: {exc}") from exc
         result = reply.get("result") or {}
@@ -186,21 +199,21 @@ class Spoolman:
             raise SpoolmanError(f"Spoolman: {message}")
         return result.get("response")
 
-    def get_spool(self, spool_id):
+    def get_spool(self, spool_id: int) -> dict[str, Any]:
         spool = self.request("GET", f"/v1/spool/{int(spool_id)}")
         if not isinstance(spool, dict) or "id" not in spool:
             raise SpoolmanError(f"Spoolman has no spool {spool_id}")
         return spool
 
-    def find_spool_by_uid(self, uid):
-        uid = normalize_uid(uid)
+    def find_spool_by_uid(self, uid: str) -> dict[str, Any] | None:
+        uid = normalize_uid(uid)  # pyright: ignore[reportAssignmentType]  (None never matches)
         spools = self.request("GET", "/v1/spool", {"allow_archived": "false"}) or []
         for spool in spools:
             if uid in spool_uids(spool):
                 return spool
         return None
 
-    def find_spools_by_filament(self, filament):
+    def find_spools_by_filament(self, filament: Filament) -> list[dict[str, Any]]:
         """Spools whose filament has the tag's vendor, material and color:
         how a spool's second tag (some spools have one tag on each side)
         or a tag never bound to its spool is still found."""
@@ -221,18 +234,18 @@ class Spoolman:
                 found.append(spool)
         return found
 
-    def ensure_card_field(self):
+    def ensure_card_field(self) -> None:
         fields = self.request("GET", "/v1/field/spool") or []
         if not any(f.get("key") == CARD_UIDS_FIELD for f in fields):
             self.request(
                 "POST", "/v1/field/spool/" + CARD_UIDS_FIELD, body=CARD_UIDS_FIELD_DEFINITION
             )
 
-    def link_tag(self, spool, uid, fmt=None):
+    def link_tag(self, spool: dict[str, Any], uid: str, fmt: str | None = None) -> None:
         """Link uid in Spoolman's own tag list, where Spoolman has one (its
         spools then carry "tags"). A tag held by another spool or filament
         is left there."""
-        uid = normalize_uid(uid)
+        uid = normalize_uid(uid)  # pyright: ignore[reportAssignmentType]  (None is falsy here)
         if "tags" not in spool or not uid or uid in linked_uids(spool):
             return
         body = {"uid": uid}
@@ -243,10 +256,12 @@ class Spoolman:
         except SpoolmanError as exc:
             LOGGER.info("valvetag: tag %s not linked to spool %s: %s", uid, spool["id"], exc)
 
-    def bind_uid(self, spool, uid, fmt=None):
+    def bind_uid(
+        self, spool: dict[str, Any], uid: str, fmt: str | None = None
+    ) -> dict[str, Any] | None:
         """Add uid to the spool's card_uids, removing it from other spools,
         and to Spoolman's own tag list."""
-        uid = normalize_uid(uid)
+        uid = normalize_uid(uid) or ""
         if not uid:
             return spool
         # A UID already in card_uids (written by an older install of this
@@ -261,7 +276,7 @@ class Spoolman:
                 remaining = [
                     u
                     for u in _extra_text(other, CARD_UIDS_FIELD).split(",")
-                    if normalize_uid(u) and normalize_uid(u) != uid
+                    if (norm := normalize_uid(u)) and norm != uid
                 ]
                 self.request(
                     "PATCH",
@@ -276,7 +291,7 @@ class Spoolman:
             body={"extra": {CARD_UIDS_FIELD: json.dumps(",".join(uids))}},
         )
 
-    def create_spool(self, filament, uid, fmt=None):
+    def create_spool(self, filament: Filament, uid: str, fmt: str | None = None) -> dict[str, Any]:
         """Vendor, filament and spool for a decoded tag, reusing an existing
         vendor and filament with the same name, material and color."""
         vendor_id = None
@@ -316,7 +331,11 @@ class Spoolman:
             if filament.color:
                 body["color_hex"] = filament.color
             if filament.extra_colors:
-                body["multi_color_hexes"] = ",".join([filament.color] + filament.extra_colors)
+                # filament.color is str | None; a tag that carries extra
+                # colors but no main color would make this join crash.
+                body["multi_color_hexes"] = ",".join(  # pyright: ignore[reportCallIssue]
+                    [filament.color] + filament.extra_colors  # pyright: ignore[reportArgumentType]
+                )
                 body["multi_color_direction"] = "coaxial"
                 body.pop("color_hex", None)
             if filament.weight:

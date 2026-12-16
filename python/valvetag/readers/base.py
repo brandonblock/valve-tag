@@ -6,146 +6,168 @@ pages there are, which MIFARE Classic keys open which sector, how big an
 ISO 15693 tag is, how to find the NDEF file of a Type 4 tag - is the same
 for every reader and lives here."""
 
+from __future__ import annotations
+
 import logging
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING, Any
 
 from ..names import LOGGER_NAME
 from ..tag import (
-    KIND_MIFARE_CLASSIC, KIND_TYPE2, KIND_TYPE4, KIND_TYPE5, MIFARE_BLOCK,
-    TECH_ISO14443A, TECH_ISO15693, Tag, mifare_sector_layout,
+    KIND_MIFARE_CLASSIC,
+    KIND_TYPE2,
+    KIND_TYPE4,
+    KIND_TYPE5,
+    MIFARE_BLOCK,
+    TECH_ISO14443A,
+    TECH_ISO15693,
+    Tag,
+    mifare_sector_layout,
 )
+
+if TYPE_CHECKING:
+    # typing-only: TypeGuard does not exist at runtime before Python 3.10.
+    from typing import TypeGuard
 
 LOGGER = logging.getLogger(LOGGER_NAME)
 
 # Keys that open most blank or NDEF-formatted MIFARE Classic tags.
-DEFAULT_MIFARE_KEYS = [
-    bytes.fromhex("FFFFFFFFFFFF"),   # factory default
-    bytes.fromhex("A0A1A2A3A4A5"),   # MAD sector key A
-    bytes.fromhex("D3F7D3F7D3F7"),   # NDEF sector key A
+DEFAULT_MIFARE_KEYS: list[bytes] = [
+    bytes.fromhex("FFFFFFFFFFFF"),  # factory default
+    bytes.fromhex("A0A1A2A3A4A5"),  # MAD sector key A
+    bytes.fromhex("D3F7D3F7D3F7"),  # NDEF sector key A
     bytes.fromhex("000000000000"),
 ]
 
 # Type 2 tags without a capability container are read up to an NTAG213's size.
 TYPE2_PAGES_WITHOUT_CC = 45
-TYPE2_MAX_PAGES = 231          # NTAG216
-TYPE5_MAX_BLOCKS = 80          # ICODE SLIX2 (320 bytes)
+TYPE2_MAX_PAGES = 231  # NTAG216
+TYPE5_MAX_BLOCKS = 80  # ICODE SLIX2 (320 bytes)
 
 
 class ReaderError(IOError):
     """The reader itself failed (unplugged, not answering); it is reopened."""
 
 
-class KeySet(object):
+class KeySet:
     """MIFARE Classic keys for one tag family. keys_a/keys_b are lists of
     6-byte keys indexed by sector; a missing or None entry is not tried."""
 
-    def __init__(self, name, keys_a, keys_b=None):
+    def __init__(
+        self,
+        name: str,
+        keys_a: Iterable[bytes | None],
+        keys_b: Iterable[bytes | None] | None = None,
+    ) -> None:
         self.name = name
         self.keys_a = list(keys_a)
         self.keys_b = list(keys_b or [])
 
-    def keys_for(self, sector):
+    def keys_for(self, sector: int) -> list[tuple[bool, bytes]]:
         keys = []
         for key_b, table in ((False, self.keys_a), (True, self.keys_b)):
+            # The truthiness test rules out the None entries; pyright does not
+            # narrow list indexing by a variable.
             if sector < len(table) and table[sector]:
-                keys.append((key_b, bytes(table[sector])))
+                keys.append((key_b, bytes(table[sector])))  # pyright: ignore[reportArgumentType]
         return keys
 
     @classmethod
-    def uniform(cls, name, key, sectors=40):
+    def uniform(cls, name: str, key: bytes, sectors: int = 40) -> KeySet:
         return cls(name, [key] * sectors, [key] * sectors)
 
 
-class CardSession(object):
+class CardSession:
     """The card currently selected by a reader. Drivers implement what their
     hardware supports; the rest returns None (unsupported)."""
 
-    uid = b""
-    atqa = b""
-    sak = None
-    tech = TECH_ISO14443A
+    uid: bytes = b""
+    atqa: bytes = b""
+    sak: int | None = None
+    tech: str = TECH_ISO14443A
 
-    def type2_read(self, page):
+    def type2_read(self, page: int) -> bytes | None:
         """16 bytes (4 pages) from page, or None."""
         return None
 
-    def type2_write(self, page, data):
+    def type2_write(self, page: int, data: bytes) -> bool | None:
         """Write 4 bytes to one page (NTAG WRITE, 0xA2). True when the tag
         acknowledged; None when the reader cannot write."""
         return None
 
-    def mifare_auth(self, block, key, key_b=False):
+    def mifare_auth(self, block: int, key: bytes, key_b: bool = False) -> bool:
         """True when key opens block's sector."""
         return False
 
-    def mifare_read(self, block):
+    def mifare_read(self, block: int) -> bytes | None:
         """16 bytes of an authenticated block, or None."""
         return None
 
-    def reselect(self):
+    def reselect(self) -> bool:
         """Select the card again after a failed MIFARE authentication left it
         halted. False when the card is gone."""
         return False
 
-    def iso15693_read(self, first_block, count):
+    def iso15693_read(self, first_block: int, count: int) -> bytes | None:
         """count blocks from first_block as bytes, or None."""
         return None
 
-    def iso15693_system_info(self):
+    def iso15693_system_info(self) -> tuple[int, int] | None:
         """(block_count, block_size) or None."""
         return None
 
-    def iso15693_write(self, block, data):
+    def iso15693_write(self, block: int, data: bytes) -> bool | None:
         """Write one block. True when the tag accepted it; None when the
         reader cannot write."""
         return None
 
-    def apdu(self, command):
+    def apdu(self, command: bytes) -> bytes | None:
         """ISO 7816 APDU exchange for ISO-DEP cards; response with SW1 SW2."""
         return None
 
 
-class Reader(object):
+class Reader:
     """A connected reader. poll() returns a fully read Tag when a card is
     newly presented and None otherwise; it raises ReaderError when the
     reader stops working."""
 
-    name = "reader"
+    name: str = "reader"
     # The chip, for lane_tags (lane-status-spec section 2.4): pn532, rc522, ...
-    chip_type = None
+    chip_type: str | None = None
 
-    def __init__(self, keysets_for_uid=None):
+    def __init__(self, keysets_for_uid: Callable[[bytes], list[KeySet]] | None = None) -> None:
         # Callable(uid) -> [KeySet], from the decoders that read MIFARE Classic.
-        self.keysets_for_uid = keysets_for_uid or (lambda uid: [])
+        self.keysets_for_uid: Callable[[bytes], list[KeySet]] = keysets_for_uid or (lambda uid: [])
         # Callable(session, tag) -> result, set while a tag write waits: it
         # runs on the next card read, while the card is still selected, and
         # its result rides on the Tag as tag.write_result.
-        self.writer = None
+        self.writer: Callable[[CardSession, Tag], Any] | None = None
 
-    def open(self):
+    def open(self) -> None:
         raise NotImplementedError
 
-    def close(self):
+    def close(self) -> None:
         pass
 
-    def poll(self):
+    def poll(self) -> Tag | None:
         raise NotImplementedError
 
-    def forget(self):
+    def forget(self) -> None:
         """Treat the card on the reader as new, so the next poll reads it
         again."""
         self._present = None
 
-    def describe(self):
+    def describe(self) -> str:
         return self.name
 
-    def signal(self, complete):
+    def signal(self, complete: bool) -> None:
         """Tell whoever holds the tag that reading is over (complete) or
         that the tag left too soon. Readers with a buzzer beep."""
         pass
 
     # Shared tag reading, for drivers ------------------------------------
 
-    def read_card(self, session):
+    def read_card(self, session: CardSession) -> Tag | None:
         """Read everything a session offers into a Tag, and hand it to a
         waiting writer while the card is still selected."""
         tag = self._read_card(session)
@@ -155,24 +177,23 @@ class Reader(object):
                 tag.write_result = writer(session, tag)
             except ReaderError:
                 raise
-            except Exception as exc:          # a writer bug must not kill the loop
+            except Exception as exc:  # a writer bug must not kill the loop
                 LOGGER.exception("valvetag: tag write failed")
                 tag.write_result = {"ok": False, "error": str(exc)}
         return tag
 
-    def _read_card(self, session):
+    def _read_card(self, session: CardSession) -> Tag | None:
         if session.tech == TECH_ISO15693:
             return read_type5(session, self.name)
         sak = session.sak if session.sak is not None else 0
         if sak & 0x08 or sak in (0x01, 0x09, 0x10, 0x11, 0x18, 0x19, 0x28, 0x38):
-            return read_mifare_classic(session, self.keysets_for_uid(session.uid),
-                                       self.name)
+            return read_mifare_classic(session, self.keysets_for_uid(session.uid), self.name)
         if sak & 0x20:
             return read_type4(session, self.name)
         return read_type2(session, self.name)
 
 
-def read_type2(session, reader_name=""):
+def read_type2(session: CardSession, reader_name: str = "") -> Tag | None:
     first = session.type2_read(0)
     memory = bytearray()
     if first is not None and len(first) >= 16:
@@ -199,42 +220,59 @@ def read_type2(session, reader_name=""):
             end = _ndef_end(memory)
             if end is not None and len(memory) >= max(end, 176):
                 break
-        del memory[pages * 4:]
+        del memory[pages * 4 :]
     elif first is None:
         return None
-    return Tag(session.uid, TECH_ISO14443A, KIND_TYPE2, memory,
-               atqa=session.atqa, sak=session.sak, reader=reader_name)
+    return Tag(
+        session.uid,
+        TECH_ISO14443A,
+        KIND_TYPE2,
+        memory,
+        atqa=session.atqa,
+        sak=session.sak,
+        reader=reader_name,
+    )
 
 
-def _ndef_end(memory):
+def _ndef_end(memory: bytes | bytearray) -> int | None:
     """Offset just past the NDEF TLV of a Type 2 memory image, or None."""
     pos = 16
     while pos + 1 < len(memory) and memory[pos] == 0x00:
-        pos += 1          # NULL TLVs
+        pos += 1  # NULL TLVs
     if pos + 1 >= len(memory) or memory[pos] != 0x03:
         return None
     length = memory[pos + 1]
     if length == 0xFF:
         if pos + 4 > len(memory):
             return None
-        return pos + 4 + int.from_bytes(memory[pos + 2:pos + 4], "big")
+        return pos + 4 + int.from_bytes(memory[pos + 2 : pos + 4], "big")
     return pos + 2 + length
 
 
-def read_mifare_classic(session, keysets, reader_name=""):
+def read_mifare_classic(
+    session: CardSession, keysets: list[KeySet], reader_name: str = ""
+) -> Tag | None:
     sak = session.sak or 0
     if sak in (0x18, 0x38):
         size = 4096
     elif sak in (0x09,):
-        size = 320            # MIFARE Mini
+        size = 320  # MIFARE Mini
     else:
         size = 1024
     memory = bytearray(size)
-    tag = Tag(session.uid, TECH_ISO14443A, KIND_MIFARE_CLASSIC, b"",
-              atqa=session.atqa, sak=session.sak, reader=reader_name)
+    tag = Tag(
+        session.uid,
+        TECH_ISO14443A,
+        KIND_MIFARE_CLASSIC,
+        b"",
+        atqa=session.atqa,
+        sak=session.sak,
+        reader=reader_name,
+    )
     defaults = KeySet("default", [], [])
-    default_keys = [(False, key) for key in DEFAULT_MIFARE_KEYS] + \
-                   [(True, key) for key in DEFAULT_MIFARE_KEYS[:1]]
+    default_keys = [(False, key) for key in DEFAULT_MIFARE_KEYS] + [
+        (True, key) for key in DEFAULT_MIFARE_KEYS[:1]
+    ]
 
     # Every failed authentication halts the card and costs a reselect, so
     # find which key set opens sector 1 (where MIFARE NDEF layouts keep
@@ -288,22 +326,27 @@ def read_mifare_classic(session, keysets, reader_name=""):
                 break
             continue
         start = first_block * MIFARE_BLOCK
-        memory[start:start + len(data)] = data
+        memory[start : start + len(data)] = data
         tag.sectors_read.add(sector)
         tag.sector_keys[sector] = opened.name
     tag.memory = bytes(memory)
     LOGGER.debug("valvetag: MIFARE Classic sectors read: %s", sorted(tag.sector_keys.items()))
     if tag.incomplete:
-        LOGGER.info("valvetag: tag %s left the reader after %d sectors",
-                    tag.uid_hex, len(tag.sectors_read))
+        LOGGER.info(
+            "valvetag: tag %s left the reader after %d sectors", tag.uid_hex, len(tag.sectors_read)
+        )
     elif not tag.sectors_read:
-        detail = session.describe_failure() if hasattr(session, "describe_failure") else ""
-        LOGGER.info("valvetag: no MIFARE Classic sector opened with %s (%s)",
-                    ", ".join(k.name for k in keysets) or "the default keys", detail)
+        # describe_failure is duck-typed: only some reader sessions offer it.
+        detail = session.describe_failure() if hasattr(session, "describe_failure") else ""  # pyright: ignore[reportAttributeAccessIssue]
+        LOGGER.info(
+            "valvetag: no MIFARE Classic sector opened with %s (%s)",
+            ", ".join(k.name for k in keysets) or "the default keys",
+            detail,
+        )
     return tag
 
 
-def _auth_sector(session, sector, keys):
+def _auth_sector(session: CardSession, sector: int, keys: list[tuple[bool, bytes]]) -> bool | None:
     """True/False for whether one of keys opens sector, None if the card
     disappeared."""
     first_block = mifare_sector_layout(1024)[sector][0]
@@ -315,7 +358,7 @@ def _auth_sector(session, sector, keys):
     return False
 
 
-def read_type5(session, reader_name=""):
+def read_type5(session: CardSession, reader_name: str = "") -> Tag | None:
     info = session.iso15693_system_info()
     block_count, block_size = info if info else (TYPE5_MAX_BLOCKS, 4)
     block_count = min(block_count, 256)
@@ -326,23 +369,36 @@ def read_type5(session, reader_name=""):
         count = min(step, block_count - block)
         chunk = session.iso15693_read(block, count)
         if chunk is None and count > 1:
-            step = 1          # read multiple blocks is optional in ISO 15693
+            step = 1  # read multiple blocks is optional in ISO 15693
             continue
         if chunk is None:
             break
         memory += chunk
         block += count
-    tag = Tag(session.uid, TECH_ISO15693, KIND_TYPE5, memory,
-              block_size=block_size, reader=reader_name)
+    tag = Tag(
+        session.uid,
+        TECH_ISO15693,
+        KIND_TYPE5,
+        memory,
+        block_size=block_size,
+        reader=reader_name,
+    )
     return tag
 
 
-def read_type4(session, reader_name=""):
+def read_type4(session: CardSession, reader_name: str = "") -> Tag | None:
     """NDEF file of an NFC Forum Type 4 tag (ISO-DEP, e.g. DESFire)."""
-    tag = Tag(session.uid, TECH_ISO14443A, KIND_TYPE4, b"",
-              atqa=session.atqa, sak=session.sak, reader=reader_name)
+    tag = Tag(
+        session.uid,
+        TECH_ISO14443A,
+        KIND_TYPE4,
+        b"",
+        atqa=session.atqa,
+        sak=session.sak,
+        reader=reader_name,
+    )
 
-    def ok(resp):
+    def ok(resp: bytes | None) -> TypeGuard[bytes]:
         return resp is not None and len(resp) >= 2 and resp[-2:] == b"\x90\x00"
 
     if not ok(session.apdu(bytes.fromhex("00A4040007D276000085010100"))):

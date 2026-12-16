@@ -17,15 +17,23 @@ its Spoolman spool ({"tracker": "spoolman", "id": "<id>"}, section 6) or
 None. `assign` takes LANE= (the producer's lane name) and `cancel` dismisses
 the scan. Every key is there from the first status (section 2.2)."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
 from . import __version__
 from .names import NAME
+from .readers.base import Reader
+
+if TYPE_CHECKING:
+    from .klipper_plugin import Scan, ValvetagKlipper
 
 OBJECT_NAME = "lane_tags " + NAME
 SPEC_VERSION = "0.1"
 READER_NAME = NAME
 
 
-def reader_port(reader):
+def reader_port(reader: Reader | None) -> str | None:
     """Where the reader is attached (a serial or USB path, a bridge), or None."""
     if reader is None:
         return None
@@ -43,25 +51,27 @@ def reader_port(reader):
     return str(ident) if ident else None
 
 
-def reader_details(reader):
+def reader_details(reader: Reader) -> dict[str, str | None]:
     """{"type", "port"} of an open reader."""
     return {"type": getattr(reader, "chip_type", None), "port": reader_port(reader)}
 
 
-def pending_status(scan):
+def pending_status(scan: Scan | None) -> dict[str, Any] | None:
     if scan is None:
         return None
     spool = getattr(scan, "spool", None)
     spool_id = spool.get("id") if isinstance(spool, dict) else None
-    return {"uid": getattr(scan, "uid", None),
-            "spool": {"tracker": "spoolman", "id": str(spool_id)} if spool_id else None}
+    return {
+        "uid": getattr(scan, "uid", None),
+        "spool": {"tracker": "spoolman", "id": str(spool_id)} if spool_id else None,
+    }
 
 
-class LaneTags(object):
-    def __init__(self, core):
+class LaneTags:
+    def __init__(self, core: ValvetagKlipper) -> None:
         self.core = core
 
-    def get_status(self, eventtime):
+    def get_status(self, eventtime: float) -> dict[str, Any]:
         core = self.core
         details = core.reader_details or {}
         reader = {
@@ -75,9 +85,11 @@ class LaneTags(object):
         return {
             "spec_version": SPEC_VERSION,
             "version": __version__,
-            "tags": {"readers": {READER_NAME: reader},
-                     "lanes": {},
-                     "pending": pending_status(core.pending)},
+            "tags": {
+                "readers": {READER_NAME: reader},
+                "lanes": {},
+                "pending": pending_status(core.pending),
+            },
             "assign": "NFC_ASSIGN",
             "cancel": "NFC_CANCEL",
         }

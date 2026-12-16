@@ -27,25 +27,21 @@ keys and the `lanetag` log channel are kept), then gates on the test
 suite before it can land. Picks judged unwanted, or adaptations beyond
 the mechanical rewrite, are recorded in this file's ledger below.
 
-## The frozen ratchet
+## Ownership and picks
 
-Upstream-derived files stay byte-identical to upstream so a pick touching
-them applies verbatim. The exempt set is enumerated in `pyproject.toml`
-(`[tool.ruff] extend-exclude`, mirrored under `[tool.basedpyright]
-exclude`); format, lint and type checks skip exactly those files. A file
-leaves the exempt set only when we deliberately bring it fully clean under
-format + lint + types (the ratchet: refactor it and own it whole).
+The fork owns every file: fully type-hinted, gate-checked, and diverged
+from upstream by design. The old frozen ratchet (upstream-derived files
+kept byte-identical for verbatim picks) ended with the type-hint pass:
+upstream code reaches this tree only through `tools/upstream_pick.py`,
+which applies the upstream diff as a patch through the rewrite map with
+3-way merge. Because upstream's files are unhinted and ours are
+annotated, a pick on a file the fork has touched applies as a semantic
+merge rather than byte-for-byte; `classify` compares blobs with
+annotations stripped and reports per file whether the divergence is
+annotations-only or semantic, so hand-porting effort is known before
+anything applies.
 
-Between those states sits a third: a small deliberate divergence in an
-exempt file (the default platform name in `klipper_plugin.py`, recorded
-below). The file carrying it stays exempt from the style gate, the
-divergence is recorded in the ledger, and cherry-pick classification does
-not trust the list: `tools/upstream_pick.py` classifies each touched file
-against the rewrite map and compares git blobs against the upstream
-parent, so whether a pick applies verbatim or onto a diverged (ledgered)
-copy is detected mechanically rather than assumed away.
-
-Deleting an exempt file (the vendor-platform strip) needs no unfreeze step.
+`docs/logo/make_logo.py` stays outside the style gate (asset generator).
 
 ## Ledger
 

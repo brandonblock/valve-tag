@@ -1,6 +1,9 @@
 """User-space USB serial (usb_serial.py) against fake usbfs devices."""
 
-# The fake endpoints' descriptors are Optional until each test binds them.
+# The fakes stand in for usbfs.UsbDevice at chip_of() and list_devices()
+# call sites, and the fake endpoints' descriptors are Optional until each
+# test binds them.
+# pyright: reportArgumentType=false
 # pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false
 
 import os

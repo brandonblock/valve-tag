@@ -7,6 +7,8 @@ other key, so other writers' fields survive.
 Entries are found by their "lane" field ("0" for the first slot), because
 the key differs between printers."""
 
+from __future__ import annotations
+
 import datetime
 import json
 import logging
@@ -14,6 +16,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any
 
 from .names import LOGGER_NAME
 
@@ -31,13 +34,13 @@ LEGACY_UID_KEYS = ("ff_nfc_uid",)
 LEGACY_KEYS = LEGACY_UID_KEYS + ("ff_nfc_name",)
 
 
-def entry_key(entries, slot):
+def entry_key(entries: dict[str, Any], slot: int) -> str:
     """Key of the lane_data entry for a 1-based slot."""
     lane = str(slot - 1)
     for key, value in sorted(entries.items()):
         if isinstance(value, dict) and str(value.get("lane")) == lane:
             return key
-    return f"lane{int(slot)}"
+    return f"lane{slot}"
 
 
 # Keys other writers keep about the spool in a slot. They describe the
@@ -57,7 +60,7 @@ SPOOL_KEYS = (
 )
 
 
-def same_spool(existing, info):
+def same_spool(existing: dict[str, Any], info: dict[str, Any]) -> bool:
     if existing.get("spool_id") and info.get("spool_id"):
         return existing["spool_id"] == info["spool_id"]
     if not info.get("uid"):
@@ -65,7 +68,7 @@ def same_spool(existing, info):
     return any(existing.get(key) == info["uid"] for key in (UID_KEY,) + LEGACY_UID_KEYS)
 
 
-def lane_value(existing, slot, info):
+def lane_value(existing: dict[str, Any] | None, slot: int, info: dict[str, Any]) -> dict[str, Any]:
     """The new entry: existing keys kept, the spool's details set. info has
     material, color (RRGGBB), and optionally spool_id, vendor, name,
     nozzle_temp, bed_temp, uid, filament_id. For a different spool than
@@ -112,17 +115,22 @@ def lane_value(existing, slot, info):
     return value
 
 
-def utc_now():
+def utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class LaneData:
     timeout = TIMEOUT
 
-    def __init__(self, moonraker_url):
+    def __init__(self, moonraker_url: str) -> None:
         self.url = moonraker_url.rstrip("/") + "/server/database/item"
 
-    def _request(self, method, query=None, body=None):
+    def _request(
+        self,
+        method: str,
+        query: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> Any:
         url = self.url + ("?" + urllib.parse.urlencode(query) if query else "")
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(
@@ -131,7 +139,7 @@ class LaneData:
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
             return json.load(response)
 
-    def entries(self):
+    def entries(self) -> dict[str, Any]:
         try:
             reply = self._request("GET", {"namespace": NAMESPACE})
         except urllib.error.HTTPError as exc:
@@ -140,20 +148,23 @@ class LaneData:
             raise
         return (reply.get("result") or {}).get("value") or {}
 
-    def write(self, slot, info):
+    def write(self, slot: int, info: dict[str, Any]) -> str:
         entries = self.entries()
         key = entry_key(entries, slot)
-        value = lane_value(entries.get(key), slot, info)
-        if value != entries.get(key):
+        existing = entries.get(key)
+        value = lane_value(existing, slot, info)
+        if value != existing:
             self._request("POST", body={"namespace": NAMESPACE, "key": key, "value": value})
         return key
 
-    def write_later(self, slot, info, delay=DELAY):
+    def write_later(
+        self, slot: int, info: dict[str, Any], delay: float = DELAY
+    ) -> list[threading.Timer]:
         """write() at once and again after delay, on timer threads; failures
         are only logged."""
         info = dict(info, scan_time=info.get("scan_time") or utc_now())
 
-        def run():
+        def run() -> None:
             try:
                 key = self.write(slot, info)
                 LOGGER.info("valvetag: lane_data %s set for slot %d", key, slot)
