@@ -122,8 +122,10 @@ publicly at the fork's first release) and run the installer from it:
 
 ```sh
 cd ~ && git clone <repository URL> valve-tag
-bash ~/valve-tag/qidi/install.sh
+cd valve-tag && ./install.sh
 ```
+
+Uninstall is the same shape: `cd ~/valve-tag && ./uninstall.sh`.
 
 It links the Klipper module, includes `valvetag.cfg` and your
 settings from `qidi/qidi_user.cfg`, adds the udev rule and the plugdev
@@ -136,7 +138,7 @@ that wipes `printer.cfg` self-heals before Klipper starts.
 
 Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 
-`qidi/uninstall.sh` removes the module, the config entries, the udev rule
+`./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule
 and the update entry. The clone stays (your `qidi_user.cfg` with it).
 
 ## The name

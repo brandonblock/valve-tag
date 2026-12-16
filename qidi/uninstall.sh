@@ -29,6 +29,12 @@ msg "Removing the module link and the config includes"
 rm -f "${KLIPPER_DIR}/klippy/extras/valvetag.py" \
     "${KLIPPER_DIR}/klippy/extras/ff_nfc.py" \
     "${KLIPPER_DIR}/klippy/extras/lanetag_klipper.py"
+# The git-exclude entry reconcile adds (keeps Moonraker from calling the
+# checkout dirty) goes with the link.
+exclude="${KLIPPER_DIR}/.git/info/exclude"
+if [ -f "$exclude" ]; then
+    sed -i '/klippy\/extras\/valvetag\.py/d' "$exclude" 2> /dev/null || true
+fi
 if [ -f "$PRINTER_CFG" ] && grep -q -e '\[include ff_nfc\.cfg\]' -e '\[include lanetag_klipper\.cfg\]' \
     -e '\[include valvetag\.cfg\]' -e '\[include qidi_user\.cfg\]' "$PRINTER_CFG"; then
     cp "$PRINTER_CFG" "${PRINTER_CFG}.valvetag-uninstall.bak"

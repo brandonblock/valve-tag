@@ -267,6 +267,10 @@ class QidiInstallTest(unittest.TestCase):
 
     def test_uninstall(self):
         self.box.run("install.sh")
+        # The git-exclude entry reconcile adds goes on uninstall too.
+        exclude = self.box.dir + "/vo-klipper/.git/info/exclude"
+        with open(exclude) as handle:
+            self.assertIn("klippy/extras/valvetag.py", handle.read())
         done = self.box.run("uninstall.sh")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertFalse(os.path.exists(self.box.dir + "/vo-klipper/klippy/extras/valvetag.py"))
@@ -275,6 +279,8 @@ class QidiInstallTest(unittest.TestCase):
         cfg = self.box.read("printer_data/config/printer.cfg")
         self.assertNotIn("[include valvetag.cfg]", cfg)
         self.assertNotIn("[include qidi_user.cfg]", cfg)
+        with open(exclude) as handle:
+            self.assertNotIn("klippy/extras/valvetag.py", handle.read())
         self.assertFalse(os.path.exists(self.box.dir + "/systemd/valvetag-qidi-reconcile.service"))
         actions = self.box.read("actions.log")
         self.assertIn("systemctl disable --now valvetag-qidi-reconcile.service", actions)
