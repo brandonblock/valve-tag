@@ -187,6 +187,9 @@ one exists (AFC lanes take `SET_SPOOL_ID`), and `always` / `off` force it either
 
 * [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) by DIEHARDave;
   upstream lands only as cherry-picks (`tools/upstream_pick.py`, see `UPSTREAM.md`).
+* [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil) by thelegendtubaguy.
+  The platform this fork targets: the slot-16 external spool handling,
+  `vo_spoolman`, and the filament library the resolver reads.
 * [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0): the TigerTag
   decoder and bundled ID database are adapted from it.
 * [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research (test
