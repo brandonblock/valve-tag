@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -66,6 +67,7 @@ class QidiPlatform(KlipperPlatform):
         self.filament_id = None  # last ID written to slot 16
         self._restore_probe = 0
         self._restore_spent = False
+        self._last_empty = None  # reactor time the sensor last read empty, printing only
 
     def catalog(self):
         """QIDI's filament catalog, {} when it cannot be read. Re-read
@@ -116,6 +118,29 @@ class QidiPlatform(KlipperPlatform):
 
     def vo_spoolman(self):
         return self.printer.lookup_object("vo_spoolman", None) is not None
+
+    def note_filament(self) -> None:
+        """Worker-thread cadence: record when the toolhead sensor reads
+        empty during a print or pause. That is the evidence a mid-print
+        tap needs to rebind - an unload or runout must pull the filament
+        past the sensor - and idle empties are just an unloaded printer."""
+        if self.sensor is None:
+            return
+        stats = self.printer.lookup_object("print_stats", None)
+        state = (stats.get_status(0.0).get("state") if stats is not None else "") or ""
+        if state in ("printing", "paused") and not self._loaded():
+            self._last_empty = time.monotonic()
+
+    def swap_since_bind(self, assigned_at: float | None) -> bool:
+        """The toolhead sensor saw filament leave since the binding was
+        made, or it is empty right now (a tap taken mid-swap). Evidence
+        from before the bind is what loaded the bound spool and does not
+        count."""
+        if self.sensor is None or not self._loaded():
+            return True
+        return self._last_empty is not None and (
+            assigned_at is None or self._last_empty >= assigned_at
+        )
 
     def _save_variables(self) -> dict[str, Any]:
         return (

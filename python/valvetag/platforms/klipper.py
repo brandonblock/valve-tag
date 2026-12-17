@@ -265,6 +265,13 @@ class KlipperPlatform:
         helper = getattr(self.sensor, "runout_helper", None)
         return bool(getattr(helper, "filament_present", False))
 
+    def swap_since_bind(self, assigned_at: float | None) -> bool:
+        """Whether the filament was swapped since the binding was made.
+        Unconditionally true here: the mid-print rebind gate needs
+        toolhead evidence, which only some platforms have (the qidi
+        platform watches the filament sensor for it)."""
+        return True
+
     def slots(self):
         lanes = self.afc_lanes()
         if lanes:

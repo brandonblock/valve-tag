@@ -199,7 +199,12 @@ Klipper merges both `[valvetag]` sections, and yours wins.
    `VO_SPOOLMAN_SLOT` makes it the active spool.
 
 Tags are ignored while printing unless
-`scan_while_printing: True`.
+`scan_while_printing: True`. With it on, a tap mid-print rebinds only
+when the filament was actually swapped: the toolhead sensor must have
+seen it leave since the current spool was bound (an unload or runout),
+or be empty right now. Tapping the bound spool again is a harmless
+refresh; a stray tap of another spool warns and leaves the binding
+alone, so grams keep going to the spool that is in the printer.
 
 ### Scan feedback
 

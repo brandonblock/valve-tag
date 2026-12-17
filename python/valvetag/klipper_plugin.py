@@ -180,6 +180,8 @@ class ValvetagKlipper:
         self.last = None  # last Scan
         self.pending = None  # Scan waiting for a slot
         self.assigned = False  # a spool assignment is in force
+        self.assigned_at = None  # when it was made (reactor clock)
+        self.assigned_spool_id = None  # the Spoolman id bound to the slot
         self.migration = []  # notes from the move to the new names
         self._lifecycle_last = 0.0
         self.prompt_open = False
@@ -383,6 +385,11 @@ class ValvetagKlipper:
                 )
             if time.time() - self._lifecycle_last >= LIFECYCLE_POLL:
                 self._lifecycle_last = time.time()
+                # The swap-evidence watch rides this cadence: a plain
+                # sensor-attribute read, safe from this thread.
+                watch = getattr(self.platform, "note_filament", None)
+                if watch is not None:
+                    watch()
                 # Marshalled to the reactor: the clear's run_script cannot
                 # run from this thread ("cannot switch to a different
                 # thread").
@@ -578,6 +585,12 @@ class ValvetagKlipper:
         if self._printing() and not self.scan_while_printing:
             self.gcode.respond_info(f"NFC: read {scan.title()} (ignored while printing)")
             return "printing"
+        if self._printing() and not self._rebind_allowed(scan):
+            self.gcode.respond_info(
+                f"NFC: read {scan.title()} mid-print; no unload or runout since "
+                "the last bind, so the binding stays"
+            )
+            return "printing"
         if not scan.has_filament_data() and scan.spool is None:
             note = f" (Spoolman: {scan.spoolman_note})" if scan.spoolman_note else ""
             self.gcode.respond_info(
@@ -592,6 +605,23 @@ class ValvetagKlipper:
         self._snapshot_slots(slots)
         self._show_prompt(scan, slots)
         return "prompt"
+
+    def _rebind_allowed(self, scan: Scan) -> bool:
+        """Mid-print rebind policy: with scan_while_printing, the tapped
+        spool takes over only when the platform saw the filament leave
+        since this spool was bound (an unload or runout pulls it past the
+        toolhead sensor). Tapping the bound spool again is a refresh, and
+        there is nothing to protect when nothing is bound. Platforms
+        without the hook keep the unrestricted behavior."""
+        if not self.assigned:
+            return True
+        spool_id = (scan.spool or {}).get("id")
+        if spool_id is not None and spool_id == self.assigned_spool_id:
+            return True
+        swap = getattr(self.platform, "swap_since_bind", None)
+        if swap is None:
+            return True
+        return bool(swap(self.assigned_at))
 
     # Slots ----------------------------------------------------------------
 
@@ -750,6 +780,8 @@ class ValvetagKlipper:
         label = self._slot_label(slots, slot_number)
         self.platform.assign(scan, slot_number, slots, label, respond, run_gcode)
         self.assigned = True
+        self.assigned_at = self.reactor.monotonic()
+        self.assigned_spool_id = (scan.spool or {}).get("id")
 
     def _lane_info(self, scan: Scan, material: str | None, color: str | None) -> dict[str, Any]:
         """What lane_data gets about a scanned spool in a slot."""
@@ -902,6 +934,7 @@ class ValvetagKlipper:
                     armed, event = restore()
                     if armed:
                         self.assigned = True
+                        self.assigned_at = self.reactor.monotonic()
                         reason = event
             if not reason:
                 if not self.assigned or self._printing():
@@ -921,6 +954,8 @@ class ValvetagKlipper:
             self.gcode.respond_info(f"NFC: {exc}")
             return
         self.assigned = False
+        self.assigned_at = None
+        self.assigned_spool_id = None
         messages = {
             "unloaded": "NFC: filament unloaded; the spool assignment was cleared",
             "edited": "NFC: the preset changed outside valve-tag; the spool assignment was cleared",

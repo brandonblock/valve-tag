@@ -156,6 +156,106 @@ class QidiPlatformTest(unittest.TestCase):
             self.assertEqual(plugin._handle_scan(scan), "assigned", material)
             self.assertIn(f"VALUE='\"{expected}\"'", self.slot_id_script(gcode)[0], material)
 
+    # Mid-print rebinds: scan_while_printing must not let a stray tap
+    # switch spools. An unload or runout pulls filament past the toolhead
+    # sensor; only that evidence - or tapping the spool already bound -
+    # may rebind mid-print.
+
+    def printing_plugin(self, **options):
+        plugin, gcode, webhooks = self.make_plugin(
+            {"scan_while_printing": True, **options}, bind_card_uid=False
+        )
+        plugin.printer.objects["print_stats"] = type(
+            "S", (), {"get_status": lambda self, t: {"state": "printing"}}
+        )()
+        return plugin, gcode, webhooks
+
+    def bind(self, plugin, gcode, spool_id=20):
+        self.assertEqual(
+            plugin._handle_scan(self.spool_scan(plugin, spool_id=spool_id, vendor="QIDI")),
+            "assigned",
+        )
+        gcode.scripts.clear()  # judge only what the tap under test writes
+
+    def test_mid_print_tap_without_a_swap_is_ignored(self):
+        plugin, gcode, _ = self.printing_plugin()
+        self.bind(plugin, gcode)  # spool 20, bound at the fake reactor's T=100
+        plugin.platform._last_empty = None
+        outcome = plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(outcome, "printing")
+        self.assertEqual(self.slot_id_script(gcode), [])  # slot 16 untouched
+        self.assertEqual(plugin.assigned_spool_id, 20)
+        self.assertTrue(any("no unload or runout" in m for m in gcode.info))
+
+    def test_mid_print_tap_after_a_runout_rebinds(self):
+        plugin, gcode, _ = self.printing_plugin()
+        self.bind(plugin, gcode)
+        plugin.platform._last_empty = 150.0  # the runout, after the bind
+        outcome = plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(outcome, "assigned")
+        self.assertIn("VALUE='\"QFA00\"'", self.slot_id_script(gcode)[0])
+        self.assertEqual(plugin.assigned_spool_id, 21)
+
+    def test_mid_print_tap_of_the_bound_spool_is_a_refresh(self):
+        plugin, gcode, _ = self.printing_plugin()
+        self.bind(plugin, gcode)
+        plugin.platform._last_empty = None
+        outcome = plugin._handle_scan(self.spool_scan(plugin, spool_id=20, vendor="QIDI"))
+        self.assertEqual(outcome, "assigned")
+        self.assertFalse(any("no unload or runout" in m for m in gcode.info))
+
+    def test_evidence_from_before_the_bind_does_not_rebind(self):
+        plugin, gcode, _ = self.printing_plugin()
+        plugin.platform._last_empty = 50.0  # the unload that loaded spool 20
+        self.bind(plugin, gcode)
+        plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(self.slot_id_script(gcode), [])
+        self.assertTrue(any("no unload or runout" in m for m in gcode.info))
+
+    def test_mid_print_tap_with_no_binding_assigns(self):
+        plugin, gcode, _ = self.printing_plugin()
+        outcome = plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(outcome, "assigned")
+        self.assertEqual(plugin.assigned_spool_id, 21)
+
+    def test_sensor_empty_now_rebinds_mid_swap(self):
+        # A tap taken while the filament is out: the swap is happening now.
+        plugin, gcode, _ = self.printing_plugin()
+        self.bind(plugin, gcode)
+        plugin.platform._last_empty = None
+        sensor = plugin.printer.objects["filament_switch_sensor filament_switch_sensor"]
+        sensor.runout_helper = type("H", (), {"filament_present": False})()
+        outcome = plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(outcome, "assigned")
+
+    def test_paused_prints_gate_the_same_way(self):
+        plugin, gcode, _ = self.printing_plugin()
+        self.bind(plugin, gcode)
+        plugin.printer.objects["print_stats"] = type(
+            "S", (), {"get_status": lambda self, t: {"state": "paused"}}
+        )()
+        plugin.platform._last_empty = None
+        plugin._handle_scan(self.spool_scan(plugin, spool_id=21, vendor="QIDI"))
+        self.assertEqual(self.slot_id_script(gcode), [])
+
+    def test_the_watch_records_empties_during_prints_only(self):
+        # Idle empties are just an unloaded printer; only a print or pause
+        # with the filament out is swap evidence.
+        plugin, _, _ = self.printing_plugin()
+        platform = plugin.platform
+        sensor = plugin.printer.objects["filament_switch_sensor filament_switch_sensor"]
+        platform.note_filament()
+        self.assertIsNone(platform._last_empty)
+        sensor.runout_helper = type("H", (), {"filament_present": False})()
+        platform.note_filament()
+        self.assertIsNotNone(platform._last_empty)
+        plugin.printer.objects["print_stats"] = type(
+            "S", (), {"get_status": lambda self, t: {"state": "standby"}}
+        )()
+        platform._last_empty = None
+        platform.note_filament()
+        self.assertIsNone(platform._last_empty)
+
     def test_unknown_material_warns_and_keeps_slot_16(self):
         plugin, gcode, webhooks = self.make_plugin(bind_card_uid=False)
         scan = self.spool_scan(plugin, material="ABS-X69")
