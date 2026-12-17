@@ -434,7 +434,7 @@ class QidiPlatformTest(unittest.TestCase):
         self.assertTrue(plugin.assigned)
         gcode.commands["NFC_CLEAR"](base.FakeGcmd())
         self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=0", gcode.scripts)
-        self.assertEqual(webhooks.calls, [("spoolman_set_active_spool", {"spool_id": None})])
+        self.assertEqual(webhooks.calls, [])
         self.assertFalse(plugin.assigned)
 
     def test_out_of_band_preset_edit_is_flagged(self):
