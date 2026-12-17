@@ -213,11 +213,10 @@ class QidiPlatform(KlipperPlatform):
         run_gcode: Callable[[str], Any],
     ) -> None:
         if self.vo_spoolman():
+            # VO 26.12.06.1 and later reset the active spool on SPOOL=0
+            # themselves (Valve Oil #627); older firmware would leave it
+            # stale, so this clear expects that release or newer.
             run_gcode(f"VO_SPOOLMAN_SLOT SLOT={SLOT} SPOOL=0")
-            # VO's sync goes dormant when its last binding clears and leaves
-            # the previously active spool in place; null it so nothing books
-            # usage against it.
-            self.core._set_active_spool(None)
             respond(f"NFC: {label} de-registered; slot {SLOT} has no spool")
             return
         KlipperPlatform.clear_assignment(self, label, respond, run_gcode)
