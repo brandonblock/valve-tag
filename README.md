@@ -5,434 +5,196 @@
 
 # valve-tag
 
-NFC/RFID filament tags for Qidi printers running Valve Oil (Max 3,
-Max 4, Plus4, ...): the external spool (slot 16), via the `qidi`
-platform. Built and tested for the Max 4.
-
-Tell the printer which spool you are loading by holding a tagged spool to
-a USB reader plugged into the printer.
-
-The spool's material and color go to the loaded slot, and with
-Spoolman set up the slot also gets the Spoolman spool. On a printer with
-several slots or lanes, a prompt asks where the spool goes; with one
-toolhead, a scan assigns directly.
-
-```
-NFC tag -> decode (OpenSpool, OpenPrintTag, TigerTag, ...)
-       -> look up in Spoolman (spool ID from the tag or the tag's UID)
-       -> one slot: assigned directly; several: prompt or insert filament
-       -> Qidi on Valve Oil: SAVE_VARIABLE slot 16 + VO_SPOOLMAN_SLOT
-          other Klipper: active spool (+ SET_SPOOL_ID on AFC lanes)
-```
-
-**A hard fork of [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper)
-carrying its own name.** The plugin began life as `ff_nfc`, was renamed
-`lanetag_klipper` in lanetag-klipper v0.12.0, and is now `valvetag`: the
-`[valvetag]` section, Klipper object and extras module. Installs on the
-old names move over by themselves (the installer rewrites includes, links
-and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
-commands are unchanged.
-
-> **Status:** built and tested on a **Qidi Max 4 running Valve Oil** with
-> the **ACR1552U** reader. Hardware-verified on this fork: tag reads,
-> Spoolman binding, the slot 16 preset write, and unload auto-clear across
-> Klipper restarts. The mid-print rebind gate and the update watcher ship
-> unit-tested. The decoders, the qidi platform, the installer family and
-> the USB plumbing run under unit tests. Reports are very welcome
-> (see [Reporting a tag](#reporting-a-tag)).
+NFC/RFID filament tags for Qidi printers running
+[Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil) firmware: hold a tagged
+spool to a USB reader on the printer, and the external spool (slot 16) takes the
+spool's material, color and Spoolman binding. Built and tested on a Qidi Max 4, and a
+hard fork of [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper).
+Installs on the old `ff_nfc` or `lanetag_klipper` names move over by themselves
+(the installer rewrites includes, links and the Moonraker entry).
 
 ## Readers
 
-valve-tag carries lanetag-klipper's full set of reader drivers (kept in
-sync with upstream), but this document promises what has run on this
-fork's bench:
-
-| Reader | Connection | Tags | Notes |
-|--------|------------|------|-------|
-| **ACR1552U** | USB (CCID) | ISO 14443A + ISO 15693 | Tested here, on a Max 4. Plug in; driven directly over usbfs, no pcscd needed. The reader for OpenPrintTag (ISO 15693). |
-
-Also carried, untested by valve-tag: the ACR122U and other PC/SC
-readers, a PN532 on a USB-serial adapter (HSU mode), and the
-[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge) (firmware
-that puts a PN532, RC522 or PN5180 on USB, seen as a PN532). Their
-details live in lanetag-klipper's README; reports on those paths are
-welcome and are triaged as untested-by-us.
-
-`reader: auto` (the default) uses the first CCID reader it finds, then probes
-USB-serial adapters for a PN532 (a LaneTag Bridge answers as one,
-whatever chip it carries) or a PN5180/RC522 bridge. It never probes serial
-ports that a Klipper MCU uses, or ports from unknown USB vendors.
-
-On a kernel without USB serial drivers (`ch341`, `cp210x`, `cdc_acm`), the
-plugin drives the CH340, CP210x and CDC-ACM (ESP32-C3/S3/C6 native USB)
-chips itself over usbfs, so those boards work anyway. PL2303 and FTDI
-adapters only work on a kernel that has their drivers.
-
-Everything uses the Python standard library: no pyserial, libusb, pcscd or
-pyscard, so the same tree runs on any printer's Python without building
-native modules.
+The ACR1552U, hardware-tested here on a Max 4 running Valve Oil, plugs into a printer
+USB port and reads ISO 14443A and ISO 15693 tags; OpenPrintTag (ISO 15693) needs it.
+The ACR122U, other PC/SC readers, a PN532 in HSU mode on a USB-serial adapter, and
+the LaneTag Bridge firmware are also supported, but untested on hardware here. The
+mid-print swap gate and the update watcher below ship unit-tested only.
 
 ## Tag formats
 
-Decoders are unit-tested against their specs; what has run end to end
-on this fork's bench is the MIFARE Classic keyset path (a Snapmaker
-tag, through the ACR1552U).
+The decoders cover OpenSpool (NTAG21x), OpenPrintTag (Prusa, ISO 15693), OpenTag3D,
+TigerTag, SpoolEase, Spoolman reference links, plain text (`PLA:FF0000`; the format
+`NFC_TEST_SCAN TEXT=` simulates), and NDEF on MIFARE Classic and Type 4 (DESFire).
+Blank tags: NTAG21x (OpenSpool, OpenTag3D, TigerTag, SpoolEase), ISO 15693 (OpenPrintTag).
 
-| Format | Tag | Readers | Notes |
-|--------|-----|---------|-------|
-| [OpenPrintTag](https://specs.openprinttag.org) (Prusa) | ICODE SLIX2 (ISO 15693) | ACR1552U for now | CBOR. Remaining weight from the aux region. |
-| [OpenSpool](https://openspool.io) | NTAG21x | all | JSON NDEF record. |
-| [OpenTag3D](https://opentag3d.info) | NTAG21x / ISO 15693 | all | Spec 2.x, and the older 0.012 layout. |
-| [TigerTag](https://tigertag.io) | NTAG21x | all | Offline ID database. |
-| [SpoolEase](https://spoolease.io) | NTAG21x | all | URL record. |
-| Spoolman references | any NDEF tag | all | `web+spoolman:s-<id>` / `.../spool/show/<id>` links, and [nfc2klipper](https://github.com/bofh69/nfc2klipper) `SPOOL:<id>` text. |
-| Plain text | any NDEF tag | all | `PLA:FF0000`, `PETG #00FF00`, `PLA Silk;123456;Brand` |
-| NDEF on MIFARE Classic, Type 4 (DESFire) | | ACR1552U, PN532 | All of the NDEF formats above. |
-| Any other tag | | all | Its UID is still matched against Spoolman spools. |
-
-**MIFARE Classic:** generic NDEF tags on it read through the factory and
-MAD/NDEF keys; the factory formats of Bambu, Creality, Snapmaker and Qidi
-are not decoded. `mifare_keys` adds keys of your own.
+MIFARE Classic reads go through the factory and MAD/NDEF keys (`mifare_keys` adds your own);
+the Bambu, Creality, Snapmaker and Qidi factory formats are not decoded. `disabled_formats`
+turns decoders off by name. Decoders are unit-tested against their specs; the MIFARE Classic
+keyset path (a Snapmaker tag through the ACR1552U) is the only one that has run end to end here.
 
 ## Install
 
-valve-tag installs on Qidi printers running Valve Oil:
-
-### Qidi (Valve Oil)
-
-On a Qidi printer running [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil)
-(Max 3, Max 4, Plus 4, ...), valve-tag drives the printer's external
-spool: a scan of a tagged spool writes the external spool slot - the filament
-ID and color the stock touchscreen's Load flow uses - binds the Spoolman
-spool, and updates lane_data for slicers and screens.
-
-* Works with an ACS ACR1552U USB reader on the printer's USB port (no
-  pcscd needed; the reader is driven over usbfs, see [Readers](#readers)).
-* The QIDI filament ID comes from the spool's `qidi_filament_id` extra
-  field in Spoolman, else from the `filament_db` catalog: the entry for
-  the spool's vendor and material, else the catalog's Generic entry for
-  the material (decorations like "PLA SILK" fold to their base). When nothing
-  matches, the scan warns and slot 16 keeps its filament. On Valve Oil
-  26.12.14.1+ the shipped `qidi_user.cfg` points `filament_db` at VO's
-  own filament library, so the resolver reads what the touchscreen
-  reads; manage non-stock materials on the Valve Oil Filaments page
-  (the resolver re-reads the library at the next Klipper restart, so a
-  material added mid-session is picked up then).
-* Unloading auto-clears: when the printer is idle and the toolhead
-  filament sensor sees the spool leave, the slot binding and the active
-  spool clear (the preset stays), so usage is not booked against a
-  spool that is gone. The same watcher flags a preset changed in the
-  QIDI UI without a tag.
-* `NFC_CLEAR` de-registers the loaded spool at any time: the slot
-  binding and the active spool clear, the preset stays. Run it when you
-  swap to a spool you have not tagged, or to force the binding off
-  before the sensor would. Tapping the next tagged spool rebinds by
-  itself.
-
-Install: as the user Klipper runs as, clone this repository and run the
-installer from it:
+On a Qidi printer running Valve Oil, as the user Klipper runs as, from a clone of this
+repository (the installer refuses root, needs python3 and an existing `printer.cfg`):
 
 ```sh
 cd ~ && git clone https://github.com/brandonblock/valve-tag.git valve-tag
 cd valve-tag && ./install.sh
 ```
 
-No git on the printer? Untar a release archive in its place (the
-installer needs no git; only `qidi/update.sh` does) and run the same
-`./install.sh`.
+`install.sh` links the plugin into the Klipper tree and the config files into
+`printer_data/config`, adds the include lines to `printer.cfg` (backing it up before
+each write), registers the Moonraker update entry, installs a udev rule handing
+readers to the `plugdev` group, and enables the boot-time reconcile unit and the
+tree watcher. It is idempotent; run it again any time.
 
-Uninstall is the same shape: `cd ~/valve-tag && ./uninstall.sh`.
+If the installer prints that it added the Klipper user to `plugdev`, reboot before the first
+scan: the reader stays closed to Klipper until the membership takes effect at the next login.
 
-It links the Klipper module, includes `valvetag.cfg` and your
-settings from `qidi/qidi_user.cfg`, adds the udev rule and the plugdev
-group, registers the Moonraker update entry, and restarts Klipper and
-Moonraker. The update entry ships **disabled**: QIDI's Moonraker build
-strips the update API, so updates are a `git pull` in the clone plus a
-Klipper restart (see `qidi/update.sh` below). Everything the installer
-does is re-applied at boot by a systemd unit, so a QIDI firmware update
-that wipes `printer.cfg` self-heals before Klipper starts. A second
-pair of units watches Valve Oil's klipper tree: when VO's auto-update
-replaces the tree and wipes the module link, the reconcile re-runs
-seconds later, and a klippy the update halted over the missing link is
-restarted once Moonraker confirms no print is live.
+Settings go in a `[valvetag]` section of `qidi/qidi_user.cfg` in the clone; the installer
+links it into `printer_data/config` as `qidi_user.cfg`, so both paths are the same file.
+`valvetag.cfg` documents every option and is replaced by installer updates, so your
+values live in the user file.
 
-Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
+Uninstall is `./uninstall.sh`: it removes the units, the links and git exclude, the
+include lines from `printer.cfg` (backed up first), the Moonraker entry and both udev
+rules, then restarts services. The clone stays, with your `qidi_user.cfg` in it.
 
-`./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule,
-the update entry and the tree-watch units. The clone stays (your
-`qidi_user.cfg` with it).
+Updates are `qidi/update.sh`, a `git pull` plus `install.sh`; your settings survive it.
+Qidi's Moonraker build ships update_manager unloaded, so the Moonraker entry ships
+disabled and this script is the update path. Without git, untar a release archive in
+place of the clone (`~/valve-tag`) and run the same `./install.sh`; the installer needs no git.
 
-### Updates
+First use:
+1. Plug the reader into a USB port on the printer.
+2. Run `NFC_STATUS` in the console and check it reports the reader.
+3. Hold a tagged spool to the reader to load the external spool.
 
-Valve Oil's auto-update replaces the klipper tree, never the clone; the
-tree-watch units re-run the reconcile seconds after it wipes the module
-link and restart klippy if the update halted it while no print is live.
-Update valve-tag itself by pulling the clone and re-running the
-installer (your settings in `qidi_user.cfg` stay as they are):
+## Tap-to-load
 
-```sh
-cd ~/valve-tag && ./qidi/update.sh
-```
+A worker thread polls the reader every `poll_interval` and decodes the tag it finds. With
+one slot the scan assigns directly; with more, an `action:prompt` shows one button per slot
+(empty slots styled `primary`). While the prompt is open the plugin also checks every second
+whether the filament went into an empty slot, and putting it there assigns the scan to that
+slot and closes the prompt. A tag pulled off too soon warns and does not set a slot, and
+`scan_gcode` / `scan_error_gcode` run after good or failed reads.
 
-That is a `git pull` plus `./install.sh` (idempotent, and it restarts
-Klipper only when idle). Without git on the printer, untar a fresh
-release archive over the clone instead.
+## Slot 16 on Valve Oil
 
-## The name
+An assignment writes the preset the stock touchscreen's Load flow follows:
+`SAVE_VARIABLE VARIABLE=filament_slot16` with the filament ID, plus `color_slot16`
+when the scan has a color. It binds the Spoolman spool through `VO_SPOOLMAN_SLOT
+SLOT=16 SPOOL=<id>` when the printer runs `vo_spoolman`, else through Moonraker's
+active spool, and `bind_card_uid` records the tag UID in the background.
 
-The plugin has carried three names: `ff_nfc` (its original), then
-`lanetag_klipper` (lanetag-klipper v0.12.0), now `valvetag` (this fork).
-The `NFC_*` commands, your settings and the slots' spools stay as they
-are across all three.
+A scan with no Qidi filament ID warns, slot 16 keeps its filament, and the binding
+still happens. The Qidi filament ID comes from the spool's `qidi_filament_id` extra
+field in Spoolman, else from the `filament_db` catalog: the entry matching the
+spool's material and vendor, else GENERIC for the material (decorated names fold to
+their base).
 
-A printer on an older name moves over when this fork installs: the
-installer and its boot-time reconcile rewrite the old `[include]` lines,
-relink the extras module and the config files, replace the rendered
-Moonraker entry and the udev rule, and retire the old reconcile unit.
-Each changed file keeps a copy as `<file>.before-valvetag`; the
-in-plugin migration (about 10 seconds after Klipper is ready, never
-while printing) renames anything the shell pass missed, backs its
-changes up the same way, and restarts Klipper.
+The catalog is re-read on mtime change; on Valve Oil 26.12.14.1+ the shipped
+`qidi_user.cfg` points it at Valve Oil's own library, the file the touchscreen
+reads.
 
-A `[ff_nfc]` or `[lanetag_klipper]` section the move missed still works:
-its settings apply to `[valvetag]`, and the plugin's log says so.
-`NFC_STATUS` says when the move couldn't finish. The tag keys valve-tag
-writes to `lane_data` stay `lanetag_uid` and `lanetag_name` (the wire
-format did not change with the rename; the `ff_nfc_uid` and `ff_nfc_name`
-keys older installs wrote are read and replaced in place).
+## Unload auto-clear
 
-## Configuration
+The reader thread runs a lifecycle check every 2 s. When the printer is idle and a
+spool is assigned, a filament-presence drop clears the assignment ("filament
+unloaded; the spool assignment was cleared"): it runs `VO_SPOOLMAN_SLOT SLOT=16
+SPOOL=0` and nulls Moonraker's active spool; the slot 16 preset stays.
 
-[`valvetag.cfg`](valvetag.cfg) lists every option. Plugin
-updates replace that file, so put your settings in a section of your own in
-`qidi/qidi_user.cfg` (the installer links it into `printer_data/config`;
-your settings survive updates):
+The clear also works across a restart: the slot 16 binding persists in `save_variables`,
+so the watcher re-arms when `vo_spoolman` is present, `enable_box` is not 1 and
+`vo_spoolman_spools.slot16` exists, and two consecutive empty sensor reads then
+report the unload that happened while Klipper was down. The same watcher flags a preset
+this plugin did not write (the touchscreen's own filament change): the console says the
+preset changed outside valve-tag, and the spool assignment clears the same way.
 
-```ini
-[valvetag]
-prompt_timeout: 90
-spoolman_auto_create: True
-```
+## Mid-print swap gate
 
-Klipper merges both `[valvetag]` sections, and yours wins.
+With `scan_while_printing` False (the code default; the shipped `qidi_user.cfg` sets
+True), scans during printing or pause are ignored. With it True, a mid-print tap
+rebinds only when nothing is bound yet, the tapped spool is the bound one (a
+refresh), or the platform saw a swap since the bind: the toolhead sensor read empty
+during a print or pause since the bind (idle empties do not count; empty right now
+does).
 
-## Using it
+The generic `klipper` platform has no sensor hook and allows rebinds unconditionally.
 
-1. Hold a tag to the reader. On
-   a printer with several slots or lanes, a prompt appears in Mainsail or
-   Fluidd, showing the filament and one button per slot;
-   empty slots are highlighted.
-2. Tap a slot, **or insert the filament into an empty slot** within the
-   prompt timeout.
-3. The slot gets the spool: material and color, and the Spoolman spool when
-   there is one. On the qidi platform, slot 16 carries the spool's QIDI
-   filament ID and color for the touchscreen, and Valve Oil's
-   `VO_SPOOLMAN_SLOT` makes it the active spool.
+## Update watcher
 
-Tags are ignored while printing unless
-`scan_while_printing: True`. With it on, a tap mid-print rebinds only
-when the filament was actually swapped: the toolhead sensor must have
-seen it leave since the current spool was bound (an unload or runout),
-or be empty right now. Tapping the bound spool again is a harmless
-refresh; a stray tap of another spool warns and leaves the binding
-alone, so grams keep going to the spool that is in the printer.
+Two systemd units watch Valve Oil's Klipper tree: a path unit on `KLIPPER_DIR`, its `klippy`
+directory and `klippy/extras`, and a oneshot that debounces 3 s and runs `qidi/update-watch.sh`.
 
-### Scan feedback
+The oneshot re-runs `qidi/reconcile.sh` when the `klippy/extras/valvetag.py` link is missing
+or points elsewhere. If the update halted klippy, it restarts `klipper.service` only when
+nothing is printing; a live print or an unreachable Moonraker leaves the restart for the next
+pass. A boot-time unit runs the same reconcile before Klipper starts, so a Qidi firmware
+update that wipes `printer.cfg` or the extras link is repaired before Klipper needs them.
 
-After each scan the plugin runs your feedback G-code: `scan_gcode` for a
-good read, `scan_error_gcode` for a failed one (the tag left the reader too
-soon, has no filament data, or was ignored while printing). For example, a
-macro that flashes the case light or plays a sound through Valve Oil's own
-speaker controls.
+## With Spoolman
 
-### With Spoolman
+A scan resolves a spool in this order: the tag's spool ID (only 0 < id < 10^7 counts; larger
+IDs are not Spoolman's), the tag's UID against the spools' `card_uids`, a filament match when
+exactly one spool's filament matches, and auto-create under `spoolman_auto_create`
+(`spoolman_match_filament`, True by default, gates the match). A scan right after klippy
+starts may wait up to 30 s for Spoolman.
 
-When Moonraker has a `[spoolman]` section:
+## Lane data
 
-* A tag that names a spool (a Spoolman label or link,
-  nfc2klipper `SPOOL:`, OpenSpool `spool_id`) selects that spool.
-* Otherwise the tag's UID is looked up in the spools' `card_uids` field,
-  in Spoolman's own tag list (Spoolman 0.27 and later) or in nfc2klipper's
-  `nfc_id` field.
-* Then, with `spoolman_match_filament: True` (the default), a tag with
-  filament data matches the spool whose filament has the tag's vendor,
-  material and exact color - if there is only one. This finds a spool
-  added by hand, or a second tag of the same spool; the tag's UID is then
-  recorded on it (see `bind_card_uid`).
-* An unknown tag that carries filament data can be added with the prompt's
-  **Add to Spoolman** button, or automatically with
-  `spoolman_auto_create: True`.
-* With `bind_card_uid: True` (the default), assigning a spool records the
-  tag's UID on it, so the same tag is recognized next time even if it has no
-  data of its own.
-
-On the qidi platform the assignment writes slot 16 and, through Valve Oil's
-`VO_SPOOLMAN_SLOT`, makes the spool the active one, so Spoolman tracks the
-printer's usage against it. On other Klipper printers the spool becomes
-Moonraker's active spool; with AFC lanes it goes to the lane with
-`SET_SPOOL_ID`, and each lane tracks its own spool.
-
-Without Spoolman, only the tag's material and color are used.
-
-### Lane data for OrcaSlicer
-
-Moonraker's `lane_data` (which OrcaSlicer reads) has one
-writer per printer, as the
-[lane-status-spec](https://github.com/prestonbrown/lane-status-spec) sets
-out: the module that owns the slots. valve-tag is a tag reader, so by default
-(`lane_data: auto`) it hands the spool to that writer and leaves the entry
-alone:
-
-| Printer | Writes `lane_data` | valve-tag hands the spool over with |
-|---|---|---|
-| Qidi on Valve Oil | valve-tag (slot 1) | writes it itself |
-| Other Klipper with AFC | AFC | `SET_SPOOL_ID` |
-| Other Klipper, one toolhead | nobody: valve-tag | |
-
-`NFC_STATUS` names the writer. `lane_data: always` writes the entry after
-every assignment anyway; `lane_data: off` never does.
-
-Where valve-tag writes the entry, it adds the spool's details to it:
-material, color, Spoolman `spool_id`, name, vendor and nozzle and bed
-temperatures. A Spoolman spool whose filament has an `orca_filament_id`
-extra field (OrcaSlicer's `OF...` id, as spoolman-lane-sync uses it) also
-gives `filament_id`, so OrcaSlicer picks that exact filament preset instead
-of a generic one. Numeric preset codes there are skipped. The entry
-is found by its `lane` field. Entries written by older installs under the
-`ff_nfc` key names are taken over in place.
-
-### Tag reader status for UIs (`lane_tags valvetag`)
-
-valve-tag publishes the Klipper object `lane_tags valvetag`, the tag reader part
-of the [lane-status-spec](https://github.com/prestonbrown/lane-status-spec)
-(section 2.4) for a reader that isn't the lane module itself. A UI can show
-whether the reader answers and offer the lanes for a scanned tag:
-
-```json
-{"spec_version": "0.1", "version": "<plugin version>",
- "tags": {"readers": {"valvetag": {"type": "pn532", "alive": true, "lanes": [],
-                                 "port": "/dev/ttyUSB0"}},
-          "lanes": {},
-          "pending": {"uid": "04A1B2C3D4E5F6",
-                      "spool": {"tracker": "spoolman", "id": "12"}}},
- "assign": "NFC_ASSIGN", "cancel": "NFC_CANCEL"}
-```
-
-* `type` is the reader chip: `pn532`, `rc522`, `pn5180`, or `ccid` for a
-  PC/SC reader such as the ACR122U; `null` until a reader was found.
-* valve-tag's reader is one shared reader that tags are held up to, so it
-  serves no lane and `tags.lanes` stays empty. (`lane_tags` is the
-  object prefix the lane-status-spec sets for reader objects, not a
-  leftover from the old name.)
-* `pending` is the scan waiting for a lane: its tag UID (
-  label) and Spoolman spool (`null` without one), or `null`.
-* `assign` with `LANE=` settles it, `cancel` dismisses it.
+After each assignment valve-tag writes Moonraker's `lane_data` entry, which
+OrcaSlicer and dashboard tools read: material, color, Spoolman spool id, name,
+vendor, nozzle and bed temperatures, and the OrcaSlicer preset id when the spool's
+filament carries an `orca_filament_id` extra. On the qidi platform valve-tag is
+the writer; `lane_data: auto` (the default) hands the spool to another writer where
+one exists (AFC lanes take `SET_SPOOL_ID`), and `always` / `off` force it either way.
 
 ## Commands
 
-| Command | |
-|---------|--|
-| `NFC_STATUS` | Reader state, the last tag and enabled formats. |
-| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). `LANE=` takes the lane name the printer's lane module uses (`lane2`, an AFC lane), as `lane_tags valvetag` asks. |
-| `NFC_CANCEL` | Close the prompt. |
+| Command | What it does |
+|---------|--------------|
+| `NFC_STATUS` | Reader state, the last scanned tag, the pending scan, and the enabled formats. |
+| `NFC_ASSIGN SLOT=<n>` or `LANE=<lane>` | Assign the scanned spool to a slot (the prompt's buttons run this). |
+| `NFC_CANCEL` | Dismiss the slot prompt. |
 | `NFC_CLEAR` | De-register the loaded spool: clears the slot binding and the active spool (the preset stays). |
-| `NFC_PROMPT` | Show the prompt for the last tag again. |
-| `NFC_CREATE_SPOOL` | Add the scanned filament to Spoolman. |
-| `NFC_DUMP [RAW=1]` | Everything read from the last tag; `RAW=1` adds a memory dump. |
+| `NFC_PROMPT` | Show the slot prompt for the last scanned tag again. |
+| `NFC_CREATE_SPOOL` | Add the scanned tag's filament to Spoolman. |
+| `NFC_DUMP RAW=1` | Print everything read from the last tag; `RAW=1` adds a memory dump. |
 | `NFC_RESCAN` | Read the tag on the reader again. |
-| `NFC_TEST_SCAN TEXT=PLA:FF0000` / `SPOOL=<id>` / `UID=<hex>` | Simulate a scan, to try the prompt and Spoolman flow without a reader. |
-| `NFC_ENABLE` / `NFC_DISABLE` | Resume or ignore scans. |
-| `NFC_WRITE SPOOL=<id>` / `MATERIAL= COLOR= BRAND= NAME= [NOZZLE_TEMP= BED_TEMP= WEIGHT=]` `[FORMAT=auto\|openspool\|openprinttag] [TIMEOUT=60]` | Write a Spoolman spool, or the given filament, to the next tag on the reader. NTAG gets OpenSpool; an ISO 15693 tag (ICODE SLIX2) gets OpenPrintTag unless `FORMAT=openspool`. Only blank, OpenSpool, OpenPrintTag and Spoolman tags are overwritten; MIFARE Classic and Type 4 tags, locked and unformatted tags are refused, and the write waits for another tag. |
+| `NFC_TEST_SCAN TEXT=PLA:FF0000` / `SPOOL=<id>` / `UID=<hex>` | Simulate a scan without a reader. |
+| `NFC_WRITE SPOOL=<id>` or `MATERIAL= COLOR= BRAND= NAME=` with optional `NOZZLE_TEMP=`, `BED_TEMP=`, `WEIGHT=`, `FORMAT=auto\|openspool\|openprinttag`, `TIMEOUT=<s>` | Write a spool or filament to the next tag on the reader. Needs a connected reader; `TIMEOUT` defaults to 60 s and clamps to 5-600; a tag already on the reader is written at once. |
 | `NFC_WRITE_CANCEL` | Stop waiting for a tag to write. |
+| `NFC_ENABLE` / `NFC_DISABLE` | Resume handling scanned tags / ignore them until `NFC_ENABLE`. |
 
-`printer.valvetag` reports `state`, `reader`, `error`, `pending`
-and the `last` scan (UID, format, material, color, spool ID) for macros and
-other clients.
-`write` follows the last `NFC_WRITE`: `state` (`waiting`, `done`,
-`failed`), `title`, `format`, `spool`, `timeout`, `message`, and once done,
-`written` (`OpenSpool` or `OpenPrintTag`).
-
-OpenPrintTag needs an ISO 15693 reader (ACR1552U for now). The PN532 and
-ACR122U only see NTAGs, so they write OpenSpool.
-
-## Testing a reader without Klipper
-
-[`tools/nfc_scan.py`](tools/nfc_scan.py) lists USB devices, reads tags and
-prints what it finds. Stop the plugin from holding the reader first, for
-example with `NFC_DISABLE`, or run it before enabling the plugin:
-
-```sh
-# over SSH, as the user Klipper runs as
-python3 <clone>/tools/nfc_scan.py --list
-python3 <clone>/tools/nfc_scan.py --raw
-```
+`printer.valvetag` reports `enabled`, `reader`, `state`, `error`, `pending`, `last`
+(UID, tag kind, format, title, material, color, spool_id, time) and `write`
+(`state`, waiting/done/failed; plus `title`, `format`, `spool`, `timeout`,
+`message`, `written`).
 
 ## Troubleshooting
 
-* `NFC_STATUS` is the first stop: it names the reader state, the last
-  scan, and who writes `lane_data`.
-* Reader not found: use the printer's front USB port, and make sure
-  `pcscd` is not running - it claims PC/SC readers before valve-tag can
-  (`sudo systemctl disable --now pcscd.socket pcscd.service`).
-* Permission denied opening the reader: the udev rule hands it to the
-  `plugdev` group, and a fresh group membership needs a reboot; the
-  installer says when it added one.
-* Everything the plugin logs lands in `klippy.log` under `valvetag:`.
-* A Valve Oil update that halts Klipper over a missing module heals by
-  itself through the tree watcher; `systemctl status
-  valvetag-vo-update-watch.path` shows it is watching.
-
-## Reporting a tag
-
-If a tag isn't recognized, scan it and run `NFC_DUMP RAW=1` (or
-`tools/nfc_scan.py --raw --json`). Then open an issue in this
-repository with the output and what the spool is. Remove anything private
-first.
-
-## Development
-
-```sh
-uv sync
-make check
-```
-
-The gate runs ruff format and lint over the non-exempt files, basedpyright,
-and pytest. The reader tests need a POSIX system (`fcntl`,
-`termios`): Linux or macOS, or WSL on Windows. Keep the code compatible
-with Python 3.8, the oldest interpreter the tree documents.
-
-Firmware specifics live in `python/valvetag/platforms/`: `klipper.py` (the
-generic base) and `qidi.py` (the Valve Oil external spool) read and set the
-slots and pick the lane_data writer. Everything else
-is shared. `qidi/valvetag.py` is the qidi entry point (linked into
-the running Klipper's extras by `qidi/reconcile.sh`), which also carries
-the installer family (`qidi/install.sh`, `reconcile.sh`, `update.sh`,
-`uninstall.sh`).
-`python/valvetag/names.py` has the names, and `UPSTREAM.md` documents which
-files stay byte-identical to upstream for cherry-picks — `tools/upstream_pick.py`
-applies an upstream commit through that rewrite map.
-
-One operator tool lives in `tools/` as well: `nfc_scan.py` benches a
-reader without Klipper. (A former companion, the Spoolman-to-QIDI
-catalog patcher, is gone: Valve Oil 26.12.14.1's filament library
-replaced QIDI's catalog files as the source the touchscreen reads, so
-manage non-stock materials on the Valve Oil Filaments page and point
-`filament_db` at the library file instead.)
+* Start with `NFC_STATUS` (see Commands).
+* Reader not found: `pcscd` claims PC/SC readers first; stop it with
+  `sudo systemctl disable --now pcscd.socket pcscd.service`.
+* Permission denied opening the reader: reboot, so the `plugdev` membership the installer
+  added takes effect (Install above).
+* A Valve Oil update that halts Klipper over a missing module is repaired by the watcher
+  (Update watcher above); check `systemctl status valvetag-vo-update-watch.path`.
 
 ## Credits
 
-* [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) by
-  DIEHARDave. valve-tag is a hard fork of it; the reader drivers, tag
-  decoders and the Spoolman flow carry its lineage.
-* [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0). The
-  TigerTag decoder and the bundled TigerTag ID database are adapted from it.
-* [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research.
-  The test vectors in `tests/vectors/openprinttag` are MIT licensed; see the
-  LICENSE file there.
+* [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) by DIEHARDave;
+  upstream lands only as cherry-picks (`tools/upstream_pick.py`, see `UPSTREAM.md`).
+* [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0): the TigerTag
+  decoder and bundled ID database are adapted from it.
+* [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research (test
+  vectors in `tests/vectors/openprinttag` are MIT).
 * [Spoolman](https://github.com/Donkie/Spoolman) by Donkie.
 * [nfc2klipper](https://github.com/bofh69/nfc2klipper) and
-  [klipper-nfc-daemon](https://github.com/DIEHARDave/klipper-nfc-daemon) for
-  the Spoolman conventions and the scan-then-pick-a-slot flow.
+  [klipper-nfc-daemon](https://github.com/DIEHARDave/klipper-nfc-daemon) for the
+  Spoolman conventions.
 
 ## License
 
