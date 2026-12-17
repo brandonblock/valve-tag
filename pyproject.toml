@@ -1,6 +1,6 @@
 [project]
 name = "valvetag"
-version = "0.0.0.dev0"
+version = "0.1.0"
 description = "Valve Oil Max 4 spool-tag plugin (hard fork of lanetag-klipper)"
 requires-python = ">=3.8"
 dependencies = []

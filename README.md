@@ -33,11 +33,12 @@ old names move over by themselves (the installer rewrites includes, links
 and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
 commands are unchanged.
 
-> **Status:** tested end to end on a **Qidi Max 4 running Valve Oil** with
-> the **ACR1552U** reader: tag reads, Spoolman binding, slot 16 written,
-> NFC_CLEAR, unload auto-clear, mid-print rebind and live deduction all
-> hardware-verified, with the decoders, the qidi platform, the installer
-> family and the USB plumbing under unit tests. Reports are very welcome
+> **Status:** built and tested on a **Qidi Max 4 running Valve Oil** with
+> the **ACR1552U** reader. Hardware-verified on this fork: tag reads,
+> Spoolman binding, the slot 16 preset write, and unload auto-clear across
+> Klipper restarts. The mid-print rebind gate and the update watcher ship
+> unit-tested. The decoders, the qidi platform, the installer family and
+> the USB plumbing run under unit tests. Reports are very welcome
 > (see [Reporting a tag](#reporting-a-tag)).
 
 ## Readers
@@ -128,11 +129,11 @@ spool, and updates lane_data for slicers and screens.
   before the sensor would. Tapping the next tagged spool rebinds by
   itself.
 
-Install: as the user Klipper runs as, clone this repository (published
-publicly at the fork's first release) and run the installer from it:
+Install: as the user Klipper runs as, clone this repository and run the
+installer from it:
 
 ```sh
-cd ~ && git clone <repository URL> valve-tag
+cd ~ && git clone https://github.com/brandonblock/valve-tag.git valve-tag
 cd valve-tag && ./install.sh
 ```
 
