@@ -52,6 +52,20 @@ def generic_materials(material):
         words = words[:-1]
 
 
+def clean_id(value) -> str | None:
+    """A filament ID safe to wrap once in quotes for SAVE_VARIABLE.
+
+    Spool extra fields and hand-edited library entries sometimes carry
+    their own quoting ('"QFT02"' was on a fleet spool), and a doubly
+    quoted VALUE is unparsable for Valve Oil's fast save - which takes
+    klippy down on this build (2026-12-17). Strip the wrapping; refuse
+    ids that still contain quote or backslash characters."""
+    text = str(value or "").strip().strip("\"'").strip()
+    if not text or any(ch in text for ch in "\"'\\"):
+        return None
+    return text
+
+
 class QidiPlatform(KlipperPlatform):
     name = "qidi"
     # This platform's installs are linked to qidi/valvetag.py, not
@@ -93,7 +107,7 @@ class QidiPlatform(KlipperPlatform):
         spool's vendor and material, else the Generic entry for the
         material."""
         spool = scan.spool or {}
-        extra = str((spool.get("extra") or {}).get("qidi_filament_id") or "").strip()
+        extra = clean_id((spool.get("extra") or {}).get("qidi_filament_id"))
         if extra:
             return extra
         catalog = self.catalog()
@@ -106,14 +120,14 @@ class QidiPlatform(KlipperPlatform):
                 and entry.get("type", "").upper() == material
                 and entry.get("filament_vendor", "").upper() == vendor
             ):
-                return entry.get("filament_id")
+                return clean_id(entry.get("filament_id"))
         for candidate in generic_materials(material):
             for entry in catalog.values():
                 if (
                     entry.get("type", "").upper() == candidate
                     and (entry.get("filament_vendor") or "").upper() == "GENERIC"
                 ):
-                    return entry.get("filament_id")
+                    return clean_id(entry.get("filament_id"))
         return None
 
     def vo_spoolman(self):

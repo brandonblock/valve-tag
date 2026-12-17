@@ -139,6 +139,50 @@ class QidiPlatformTest(unittest.TestCase):
             ],
         )
 
+    def test_quoted_extra_field_id_is_cleaned(self):
+        # A spool whose qidi_filament_id carries its own quotes ('"QFT02"'
+        # on a fleet spool): wrapped blind, the SAVE_VARIABLE VALUE arrives
+        # doubly quoted, and Valve Oil's fast save shuts klippy down over
+        # the unparsable literal (2026-12-17 crash). Clean it to the bare
+        # id so the write is singly quoted.
+        plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
+        scan = self.spool_scan(plugin, extra={"qidi_filament_id": '"QFT02"'})
+        self.assertEqual(plugin._handle_scan(scan), "assigned")
+        self.assertEqual(plugin.platform.filament_id, "QFT02")
+        self.assertIn(
+            "SAVE_VARIABLE VARIABLE=filament_slot16 VALUE='\"QFT02\"'",
+            self.slot_id_script(gcode),
+        )
+
+    def test_quoted_catalog_id_is_cleaned(self):
+        path = self.catalog()
+        with open(path, "w") as handle:
+            json.dump(
+                {"Odd": {"type": "PLA", "filament_id": '"QFX01"', "filament_vendor": "QIDI"}},
+                handle,
+            )
+        plugin, _, _ = self.make_plugin({"filament_db": path}, bind_card_uid=False)
+        scan = self.spool_scan(plugin, vendor="QIDI")
+        self.assertEqual(plugin.platform.qidi_id(scan), "QFX01")
+
+    def test_untameable_id_falls_through_to_the_catalog(self):
+        # An id with quoting that cleaning cannot remove is skipped, and
+        # the catalog still gets its chance (here: Generic PLA QFA90).
+        plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
+        scan = self.spool_scan(plugin, extra={"qidi_filament_id": 'QFT"02"X'})
+        self.assertEqual(plugin._handle_scan(scan), "assigned")
+        self.assertIn("VALUE='\"QFA90\"'", self.slot_id_script(gcode)[0])
+
+    def test_untameable_id_with_no_catalog_match_still_binds(self):
+        # No usable id anywhere: the no-ID path (slot 16 keeps its
+        # filament, no SAVE_VARIABLE) but the Spoolman binding runs.
+        plugin, gcode, webhooks = self.make_plugin(vo=True, bind_card_uid=False)
+        scan = self.spool_scan(plugin, material="ABS-X69", extra={"qidi_filament_id": 'QFT"02"X'})
+        self.assertEqual(plugin._handle_scan(scan), "assigned")
+        self.assertEqual(self.slot_id_script(gcode), [])
+        self.assertIn("VO_SPOOLMAN_SLOT SLOT=16 SPOOL=20", gcode.scripts)
+        self.assertTrue(any("no QIDI filament ID" in m for m in gcode.info))
+
     def test_exact_vendor_and_material(self):
         plugin, gcode, _ = self.make_plugin(bind_card_uid=False)
         self.assertEqual(plugin._handle_scan(self.spool_scan(plugin, vendor="QIDI")), "assigned")
