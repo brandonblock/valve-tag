@@ -5,18 +5,9 @@
 
 # valve-tag
 
-**A hard fork of [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper)
-carrying its own name.** The plugin began as `ff_nfc` (to lanetag-klipper
-v0.11), became `lanetag_klipper` in v0.12.0, and is now `valvetag`: the
-`[valvetag]` section, Klipper object and extras module. Installs on the
-old names move over by themselves (the installer rewrites includes, links
-and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
-commands are unchanged.
-
-NFC/RFID filament tags for Qidi printers
-running Valve Oil (Max 3, Max 4, Plus4, ...): the external spool
-(slot 16), via the `qidi` platform. This fork is built and
-tested for the Max 4.
+NFC/RFID filament tags for Qidi printers running Valve Oil (Max 3,
+Max 4, Plus4, ...): the external spool (slot 16), via the `qidi`
+platform. Built and tested for the Max 4.
 
 Tell the printer which spool you are loading by holding a tagged spool to
 a USB reader plugged into the printer.
@@ -27,13 +18,20 @@ several slots or lanes, a prompt asks where the spool goes; with one
 toolhead, a scan assigns directly.
 
 ```
-NFC tag  ──► decode (OpenSpool, OpenPrintTag, TigerTag, ...) ─┐
-                                                                     ▼
-         look up in Spoolman (spool ID from the tag or the tag's UID)
-         ──► one slot: assigned directly; several: prompt or insert filament
-         ──► Qidi on Valve Oil: SAVE_VARIABLE slot 16 + VO_SPOOLMAN_SLOT
-             other Klipper:  active spool (+ SET_SPOOL_ID on AFC lanes)
+NFC tag -> decode (OpenSpool, OpenPrintTag, TigerTag, ...)
+       -> look up in Spoolman (spool ID from the tag or the tag's UID)
+       -> one slot: assigned directly; several: prompt or insert filament
+       -> Qidi on Valve Oil: SAVE_VARIABLE slot 16 + VO_SPOOLMAN_SLOT
+          other Klipper: active spool (+ SET_SPOOL_ID on AFC lanes)
 ```
+
+**A hard fork of [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper)
+carrying its own name.** The plugin began life as `ff_nfc`, was renamed
+`lanetag_klipper` in lanetag-klipper v0.12.0, and is now `valvetag`: the
+`[valvetag]` section, Klipper object and extras module. Installs on the
+old names move over by themselves (the installer rewrites includes, links
+and the Moonraker entry; see [The name](#the-name)). The `NFC_*`
+commands are unchanged.
 
 > **Status:** tested end to end on a **Qidi Max 4 running Valve Oil** with
 > the **ACR1552U** reader: tag reads, Spoolman binding, slot 16 written,
@@ -188,9 +186,10 @@ changes up the same way, and restarts Klipper.
 
 A `[ff_nfc]` or `[lanetag_klipper]` section the move missed still works:
 its settings apply to `[valvetag]`, and the plugin's log says so.
-`NFC_STATUS` says when the move couldn't finish. The tag keys in `lane_data`
-are `lanetag_uid` and `lanetag_name` (`ff_nfc_uid` and `ff_nfc_name` before
-are read and replaced).
+`NFC_STATUS` says when the move couldn't finish. The tag keys valve-tag
+writes to `lane_data` stay `lanetag_uid` and `lanetag_name` (the wire
+format did not change with the rename; the `ff_nfc_uid` and `ff_nfc_name`
+keys older installs wrote are read and replaced in place).
 
 ## Configuration
 
@@ -312,7 +311,9 @@ whether the reader answers and offer the lanes for a scanned tag:
 * `type` is the reader chip: `pn532`, `rc522`, `pn5180`, or `ccid` for a
   PC/SC reader such as the ACR122U; `null` until a reader was found.
 * valve-tag's reader is one shared reader that tags are held up to, so it
-  serves no lane and `tags.lanes` stays empty.
+  serves no lane and `tags.lanes` stays empty. (`lane_tags` is the
+  object prefix the lane-status-spec sets for reader objects, not a
+  leftover from the old name.)
 * `pending` is the scan waiting for a lane: its tag UID (
   label) and Spoolman spool (`null` without one), or `null`.
 * `assign` with `LANE=` settles it, `cancel` dismisses it.
@@ -321,7 +322,7 @@ whether the reader answers and offer the lanes for a scanned tag:
 
 ## LaneTag Bridge for PN532, RC522 and PN5180
 
-LaneTag Bridge ([lanetag-usb-bridge](https://github.com/DIEHARDave/lanetag-bridge))
+LaneTag Bridge ([lanetag-bridge](https://github.com/DIEHARDave/lanetag-bridge))
 is an RFID/NFC to USB bridge: firmware for an ESP32 or Seeed XIAO (SAMD21,
 RP2350) board that puts a PN532, an RC522 or a PN5180 on the printer's
 USB port. The printer sees **a PN532 on a USB serial port** whichever chip is
@@ -343,10 +344,10 @@ The bridge also reads ISO 15693 tags (OpenPrintTag) on a PN5180 through
 commands of its own, but valve-tag does not use them yet. Wiring, pins and
 flashing are in the bridge's README.
 
-**Status:** a PN532 on I2C through an ESP32-C3 bridge was found and read on
-a Qidi AD5X, and on a PC this driver decoded an OpenSpool NTAG216
-through it. The RC522 and PN5180 through the bridge have not been run on
-hardware yet.
+**Status:** the bridge project's own testing covers a PN532 on I2C
+through an ESP32-C3 (read on a Qidi AD5X, with an OpenSpool NTAG216
+decoded through it); the RC522 and PN5180 through the bridge have not
+been run on hardware yet.
 
 (The thin SPI bridge protocol in [docs/pn5180-bridge.md](docs/pn5180-bridge.md),
 where valve-tag's own PN5180 and RC522 drivers do the chip work, has no
@@ -409,7 +410,7 @@ python3 <clone>/tools/nfc_scan.py --raw
 ## Reporting a tag
 
 If a tag isn't recognized, scan it and run `NFC_DUMP RAW=1` (or
-`tools/nfc_scan.py --raw --json`). Then open an issue on this fork's
+`tools/nfc_scan.py --raw --json`). Then open an issue in this
 repository with the output and what the spool is. Remove anything private
 first.
 
@@ -445,6 +446,9 @@ manage non-stock materials on the Valve Oil Filaments page and point
 
 ## Credits
 
+* [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) by
+  DIEHARDave. valve-tag is a hard fork of it; the reader drivers, tag
+  decoders and the Spoolman flow carry its lineage.
 * [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0). The
   TigerTag decoder and the bundled TigerTag ID database are adapted from it.
 * [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) by Prusa Research.
