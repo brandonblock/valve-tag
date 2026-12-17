@@ -42,15 +42,20 @@ commands are unchanged.
 
 ## Readers
 
+valve-tag carries lanetag-klipper's full set of reader drivers (kept in
+sync with upstream), but this document promises what has run on this
+fork's bench:
+
 | Reader | Connection | Tags | Notes |
 |--------|------------|------|-------|
-| **ACR1552U** | USB (CCID) | ISO 14443A + ISO 15693 | Plug in. Driven directly over usbfs; no pcscd needed. |
-| **ACR122U** | USB (CCID) | ISO 14443A | Tested. MIFARE Classic is read through its internal PN532. |
-| Other PC/SC readers: ACR1252U, ACR1255U, Identiv, ... | USB (CCID) | depends on the reader | Same driver: any reader with the PC/SC Part 3 storage-card commands. |
-| **PN532** | USB-serial adapter (CH340, CP210x, PL2303, FTDI) | ISO 14443A | Tested with an all-in-one USB-C "PN532 V2.0" board (CH340E, HSU wired in). On other boards, set **HSU/UART** mode (both switches off on the common red and blue boards). Cannot read ISO 15693 (OpenPrintTag). |
-| **[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge)** (lanetag-bridge) | USB: an ESP32 or XIAO SAMD21/RP2350 board with a PN532 (I2C or UART), an RC522 or a PN5180 (both SPI), which valve-tag sees as a PN532 | ISO 14443A | One small board for any of the three chips; no setting needed (`reader: auto` or `pn532`). Tested with a PN532 on an ESP32-C3; RC522 and PN5180 untested on hardware. See [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180). |
-| **PN5180** | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A (ISO 15693 not yet through the bridge) | The PN5180 has no USB of its own. Through the bridge it reads like a PN532; valve-tag does not use the bridge's ISO 15693 commands yet, so OpenPrintTag needs an ACR1552U for now. |
-| **RC522** (MFRC522) | USB through [LaneTag Bridge](#usb-bridge-for-pn532-rc522-and-pn5180) | ISO 14443A | SPI only, so it needs the bridge. Power it from 3.3 V. Cannot read ISO 15693 (OpenPrintTag). |
+| **ACR1552U** | USB (CCID) | ISO 14443A + ISO 15693 | Tested here, on a Max 4. Plug in; driven directly over usbfs, no pcscd needed. The reader for OpenPrintTag (ISO 15693). |
+
+Also carried, untested by valve-tag: the ACR122U and other PC/SC
+readers, a PN532 on a USB-serial adapter (HSU mode), and the
+[LaneTag Bridge](https://github.com/DIEHARDave/lanetag-bridge) (firmware
+that puts a PN532, RC522 or PN5180 on USB, seen as a PN532). Their
+details live in lanetag-klipper's README; reports on those paths are
+welcome and are triaged as untested-by-us.
 
 `reader: auto` (the default) uses the first CCID reader it finds, then probes
 USB-serial adapters for a PN532 (a LaneTag Bridge answers as one,
@@ -67,6 +72,10 @@ pyscard, so the same tree runs on any printer's Python without building
 native modules.
 
 ## Tag formats
+
+Decoders are unit-tested against their specs; what has run end to end
+on this fork's bench is the MIFARE Classic keyset path (a Snapmaker
+tag, through the ACR1552U).
 
 | Format | Tag | Readers | Notes |
 |--------|-----|---------|-------|
@@ -317,41 +326,6 @@ whether the reader answers and offer the lanes for a scanned tag:
 * `pending` is the scan waiting for a lane: its tag UID (
   label) and Spoolman spool (`null` without one), or `null`.
 * `assign` with `LANE=` settles it, `cancel` dismisses it.
-
-<a id="usb-bridge-for-pn532-rc522-and-pn5180"></a>
-
-## LaneTag Bridge for PN532, RC522 and PN5180
-
-LaneTag Bridge ([lanetag-bridge](https://github.com/DIEHARDave/lanetag-bridge))
-is an RFID/NFC to USB bridge: firmware for an ESP32 or Seeed XIAO (SAMD21,
-RP2350) board that puts a PN532, an RC522 or a PN5180 on the printer's
-USB port. The printer sees **a PN532 on a USB serial port** whichever chip is
-fitted, so valve-tag uses its PN532 driver for all three. There is nothing to
-configure here: `reader: auto` (the default) finds the bridge, as does
-`reader: pn532`.
-
-- **PN532**: the bridge passes commands through to the chip.
-- **RC522 / PN5180**: the bridge emulates a PN532 for ISO 14443A tags: NTAG,
-  MIFARE Classic (generic NDEF reads; the factory vendor formats do not)
-  and Type 4.
-- **Boards**: ESP32-C3, S2, S3 and C6 show up as a USB CDC-ACM port
-  (`/dev/ttyACM0`; on kernels without the driver, over usbfs). Classic ESP32
-  boards use their CP210x or CH340 chip. The bridge also runs on the Seeed
-  XIAO SAMD21 and XIAO RP2350; valve-tag does not probe Seeed's USB vendor ID,
-  so name the port for those (`device: /dev/ttyACM0`).
-
-The bridge also reads ISO 15693 tags (OpenPrintTag) on a PN5180 through
-commands of its own, but valve-tag does not use them yet. Wiring, pins and
-flashing are in the bridge's README.
-
-**Status:** the bridge project's own testing covers a PN532 on I2C
-through an ESP32-C3 (read on a Qidi AD5X, with an OpenSpool NTAG216
-decoded through it); the RC522 and PN5180 through the bridge have not
-been run on hardware yet.
-
-(The thin SPI bridge protocol in [docs/pn5180-bridge.md](docs/pn5180-bridge.md),
-where valve-tag's own PN5180 and RC522 drivers do the chip work, has no
-firmware. LaneTag Bridge covers the same chips.)
 
 ## Commands
 
