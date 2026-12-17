@@ -110,14 +110,16 @@ spool, and updates lane_data for slicers and screens.
   reads; manage non-stock materials on the Valve Oil Filaments page
   (the resolver re-reads the library at the next Klipper restart, so a
   material added mid-session is picked up then).
-* `NFC_CLEAR` de-registers the loaded spool: the slot binding and the
-  active spool clear, the preset stays. Unloading alone does not
-  de-register (the printer cannot see a QIDI unload), so run `NFC_CLEAR`
-  when you swap to a spool you have not tagged. Tapping the next spool
-  de-registers the old one too.
-* The idle watcher (never while printing) clears an assigned spool when
-  filament presence drops, and flags a preset changed in the QIDI UI
-  without a tag, so usage is not booked against a spool that is gone.
+* Unloading auto-clears: when the printer is idle and the toolhead
+  filament sensor sees the spool leave, the slot binding and the active
+  spool clear (the preset stays), so usage is not booked against a
+  spool that is gone. The same watcher flags a preset changed in the
+  QIDI UI without a tag.
+* `NFC_CLEAR` de-registers the loaded spool at any time: the slot
+  binding and the active spool clear, the preset stays. Run it when you
+  swap to a spool you have not tagged, or to force the binding off
+  before the sensor would. Tapping the next tagged spool rebinds by
+  itself.
 
 Install: as the user Klipper runs as, clone this repository (published
 publicly at the fork's first release) and run the installer from it:
@@ -126,6 +128,10 @@ publicly at the fork's first release) and run the installer from it:
 cd ~ && git clone <repository URL> valve-tag
 cd valve-tag && ./install.sh
 ```
+
+No git on the printer? Untar a release archive in its place (the
+installer needs no git; only `qidi/update.sh` does) and run the same
+`./install.sh`.
 
 Uninstall is the same shape: `cd ~/valve-tag && ./uninstall.sh`.
 
@@ -147,6 +153,22 @@ Tag writing (`NFC_WRITE`) works here too; see [Commands](#commands).
 `./uninstall.sh` (or `qidi/uninstall.sh`) removes the module, the config entries, the udev rule,
 the update entry and the tree-watch units. The clone stays (your
 `qidi_user.cfg` with it).
+
+### Updates
+
+Valve Oil's auto-update replaces the klipper tree, never the clone; the
+tree-watch units re-run the reconcile seconds after it wipes the module
+link and restart klippy if the update halted it while no print is live.
+Update valve-tag itself by pulling the clone and re-running the
+installer (your settings in `qidi_user.cfg` stay as they are):
+
+```sh
+cd ~/valve-tag && ./qidi/update.sh
+```
+
+That is a `git pull` plus `./install.sh` (idempotent, and it restarts
+Klipper only when idle). Without git on the printer, untar a fresh
+release archive over the clone instead.
 
 ## The name
 
@@ -368,6 +390,21 @@ example with `NFC_DISABLE`, or run it before enabling the plugin:
 python3 <clone>/tools/nfc_scan.py --list
 python3 <clone>/tools/nfc_scan.py --raw
 ```
+
+## Troubleshooting
+
+* `NFC_STATUS` is the first stop: it names the reader state, the last
+  scan, and who writes `lane_data`.
+* Reader not found: use the printer's front USB port, and make sure
+  `pcscd` is not running - it claims PC/SC readers before valve-tag can
+  (`sudo systemctl disable --now pcscd.socket pcscd.service`).
+* Permission denied opening the reader: the udev rule hands it to the
+  `plugdev` group, and a fresh group membership needs a reboot; the
+  installer says when it added one.
+* Everything the plugin logs lands in `klippy.log` under `valvetag:`.
+* A Valve Oil update that halts Klipper over a missing module heals by
+  itself through the tree watcher; `systemctl status
+  valvetag-vo-update-watch.path` shows it is watching.
 
 ## Reporting a tag
 
