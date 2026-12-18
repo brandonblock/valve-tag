@@ -215,7 +215,7 @@ class Spoolman:
 
     def find_spools_by_filament(self, filament: Filament) -> list[dict[str, Any]]:
         """Spools whose filament has the tag's vendor, material and color:
-        how a spool's second tag (some spools have one tag on each side)
+        how a spool's second tag (Snapmaker spools have one on each side)
         or a tag never bound to its spool is still found."""
         if not (filament.brand and filament.material and filament.color):
             return []

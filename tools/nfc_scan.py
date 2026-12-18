@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 import time
+from typing import Any
 
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "python")
@@ -54,8 +55,8 @@ def main() -> int:
         "--key",
         action="append",
         default=[],
-        metavar="HEX",
-        help="extra MIFARE Classic key to try, 12 hex digits (repeatable)",
+        metavar="NAME=HEX",
+        help="vendor key: bambu_key, creality_key, creality_aes_key, snapmaker_key",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
@@ -67,7 +68,10 @@ def main() -> int:
         list_hardware()
         return 0
 
-    settings = {"extra_mifare_keys": [bytes.fromhex(item) for item in args.key]}
+    settings: dict[str, Any] = {"extra_mifare_keys": []}
+    for item in args.key:
+        name, _, value = item.partition("=")
+        settings[name.strip()] = bytes.fromhex(value.strip())
 
     try:
         reader = open_reader(

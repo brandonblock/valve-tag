@@ -393,6 +393,9 @@ class PluginTest(unittest.TestCase):
         from valvetag.tag import Filament
 
         self.assertEqual(
+            tag_format("mifare_classic", Filament("Snapmaker", material="PLA")), "snapmaker"
+        )
+        self.assertEqual(
             tag_format("mifare_classic", Filament("TigerTag", material="PLA")), "tigertag"
         )
         self.assertEqual(tag_format("type2", Filament("Text", material="PLA")), "ntag")
@@ -415,6 +418,10 @@ class PluginTest(unittest.TestCase):
     def test_bad_mifare_keys(self):
         with self.assertRaises(ConfigError):
             make_plugin({"mifare_keys": "zz"})
+
+    def test_bad_vendor_key(self):
+        with self.assertRaises(ConfigError):
+            make_plugin({"bambu_key": "00" * 16})
 
     def test_no_filament_data(self):
         plugin, gcode, _ = make_plugin()
