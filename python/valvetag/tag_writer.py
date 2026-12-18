@@ -401,7 +401,10 @@ def refusal(tag: Tag, decoded_format: str | None) -> str | None:
     """Why this tag must not be overwritten, or None. decoded_format is the
     format a decoder found on it (None for blank or unknown data)."""
     if tag.kind == KIND_MIFARE_CLASSIC:
-        return "This is a MIFARE Classic tag; it is not written"
+        return (
+            "This is a MIFARE Classic tag (Bambu Lab, Creality and Snapmaker spools use"
+            " these); it is not written"
+        )
     if tag.kind == KIND_TYPE4:
         return "This is an ISO-DEP (Type 4) tag; it is not written"
     if tag.kind not in (KIND_TYPE2, KIND_TYPE5):

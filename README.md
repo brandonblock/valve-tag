@@ -25,13 +25,17 @@ mid-print swap gate and the update watcher below ship unit-tested only.
 
 The decoders cover OpenSpool (NTAG21x), OpenPrintTag (Prusa, ISO 15693), OpenTag3D,
 TigerTag, SpoolEase, Spoolman reference links, plain text (`PLA:FF0000`; the format
-`NFC_TEST_SCAN TEXT=` simulates), and NDEF on MIFARE Classic and Type 4 (DESFire).
+`NFC_TEST_SCAN TEXT=` simulates), NDEF on MIFARE Classic and Type 4 (DESFire), and the
+factory formats of Bambu Lab, Creality, Snapmaker, Qidi, Anycubic and Elegoo spools.
 Blank tags: NTAG21x (OpenSpool, OpenTag3D, TigerTag, SpoolEase), ISO 15693 (OpenPrintTag).
 
-MIFARE Classic reads go through the factory and MAD/NDEF keys (`mifare_keys` adds your own);
-the Bambu, Creality, Snapmaker and Qidi factory formats are not decoded. `disabled_formats`
-turns decoders off by name. Decoders are unit-tested against their specs; the MIFARE Classic
-keyset path (a Snapmaker tag through the ACR1552U) is the only one that has run end to end here.
+MIFARE Classic reads go through the factory and MAD/NDEF keys plus each vendor's
+published key (`mifare_keys` adds extra keys of your own; `bambu_key`, `creality_key`,
+`creality_aes_key` and `snapmaker_key` override the built-in ones, and a wrong key is
+reported at startup). `disabled_formats` turns decoders off by name. All decoders are
+unit-tested against their specs; the Snapmaker keyset path through the ACR1552U has also
+run end to end here, and the other vendor formats are bench-untested (no factory tags on
+hand) but pin the layouts those projects publish.
 
 ## Install
 

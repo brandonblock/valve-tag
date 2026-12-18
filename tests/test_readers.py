@@ -206,6 +206,40 @@ class FakeAcr122uMifare:
 
 
 class Acr122uMifareTest(unittest.TestCase):
+    def test_snapmaker_tag_through_pn532(self):
+        from valvetag import decoders
+        from valvetag.decoders import vendors
+
+        uid = bytes.fromhex("012772F0")
+        keyset = vendors.snapmaker_keysets(uid, {})[0]
+        memory = bytearray(1024)
+        memory[16:25] = b"Snapmaker"
+        memory[66] = 1  # PLA
+        memory[68] = 4  # Silk
+        memory[72] = 1  # one color
+        memory[80:83] = b"\x12\x34\x56"
+        memory[128:130] = (175).to_bytes(2, "little")
+        memory[130:132] = (500).to_bytes(2, "little")
+        memory[160:168] = b"20260312"
+        slot = FakeAcr122uMifare(uid, bytes(memory), {s: keyset.keys_a[s] for s in range(16)})
+        atr = bytes.fromhex("3B8F8001804F0CA000000306030001000000006A")
+        session = ccid.CcidSession(slot, atr)
+        tag = base.read_mifare_classic(session, decoders.mifare_keysets(uid, {}))
+        self.assertEqual(tag.sectors_read, set(range(16)))
+        filament, _ = decoders.decode(tag)
+        self.assertEqual(
+            (
+                filament.fmt,
+                filament.material,
+                filament.modifiers,
+                filament.color,
+                filament.weight,
+                filament.diameter,
+            ),
+            ("Snapmaker", "PLA", ["Silk"], "123456", 500, 1.75),
+        )
+        self.assertEqual(filament.manufactured, "2026-03-12")
+
     def test_custom_key_tag_through_pn532(self):
         from valvetag import decoders
 
