@@ -5,6 +5,14 @@
 
 # valve-tag
 
+> [!IMPORTANT]
+> No longer maintained. Valve Oil's built-in USB tag reader replaces valve-tag. It shipped with
+> [Valve Oil v26.12.22.1](https://github.com/thelegendtubaguy/Valve-Oil/releases/tag/v26.12.22.1).
+> To switch, run `./uninstall.sh` first, since two programs can't use one reader at once, then
+> plug the reader in and follow Valve Oil's
+> [USB tag reader](https://github.com/thelegendtubaguy/Valve-Oil/blob/v26.12.22.1/docs/usb-tag-reader.md)
+> doc.
+
 NFC/RFID filament tags for Qidi printers running
 [Valve Oil](https://github.com/thelegendtubaguy/Valve-Oil) firmware: hold a tagged
 spool to a USB reader on the printer, and the external spool (slot 16) takes the
